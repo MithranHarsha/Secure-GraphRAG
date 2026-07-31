@@ -45,6 +45,7 @@ async def run_workflow(
         result = await finalize_graph(
             entities_table,
             relationships_table,
+            context.callbacks,
         )
 
     if config.snapshots.graphml:
@@ -62,6 +63,7 @@ async def run_workflow(
 async def finalize_graph(
     entities_table: Table,
     relationships_table: Table,
+    callbacks=None,
 ) -> dict[str, list[dict[str, Any]]]:
     """Compute degrees and finalize entities and relationships.
 
@@ -84,10 +86,19 @@ async def finalize_graph(
             Sample rows keyed by ``"entities"`` and
             ``"relationships"``, up to 5 each.
     """
+
     degree_map = await _build_degree_map(relationships_table)
 
-    entity_samples = await finalize_entities(entities_table, degree_map)
-    relationship_samples = await finalize_relationships(relationships_table, degree_map)
+    entity_samples = await finalize_entities(
+        entities_table,
+        degree_map,
+        callbacks,
+    )
+
+    relationship_samples = await finalize_relationships(
+        relationships_table,
+        degree_map,
+    )
 
     return {
         "entities": entity_samples,
@@ -98,28 +109,17 @@ async def finalize_graph(
 async def _build_degree_map(
     relationships_table: Table,
 ) -> dict[str, int]:
-    """Stream relationship rows to compute node degrees.
+    """Stream relationship rows to compute node degrees."""
 
-    Normalizes each edge to an undirected pair and deduplicates
-    on the fly, matching the behavior of ``compute_degree`` but
-    without materializing a DataFrame.
-
-    Args
-    ----
-        relationships_table: Table
-            Opened table to stream relationship rows from.
-
-    Returns
-    -------
-        dict[str, int]
-            Mapping of entity title to its node degree.
-    """
     seen: set[tuple[str, str]] = set()
     degree: Counter[str] = Counter()
+
     async for row in relationships_table:
         lo, hi = sorted((row["source"], row["target"]))
+
         if (lo, hi) not in seen:
             seen.add((lo, hi))
             degree[lo] += 1
             degree[hi] += 1
+
     return dict(degree)

@@ -9,11 +9,13 @@ from uuid import uuid4
 from graphrag_storage.tables.table import Table
 
 from graphrag.data_model.schemas import ENTITIES_FINAL_COLUMNS
+import wandb
 
 
 async def finalize_entities(
     entities_table: Table,
     degree_map: dict[str, int],
+    callbacks=None,
 ) -> list[dict[str, Any]]:
     """Read entity rows, enrich with degree, and write back.
 
@@ -36,6 +38,7 @@ async def finalize_entities(
             Sample of up to 5 entity rows for logging.
     """
     sample_rows: list[dict[str, Any]] = []
+    entity_count = 0
     seen_titles: set[str] = set()
     human_readable_id = 0
 
@@ -50,7 +53,10 @@ async def finalize_entities(
         human_readable_id += 1
         out = {col: row.get(col) for col in ENTITIES_FINAL_COLUMNS}
         await entities_table.write(out)
+        entity_count += 1
         if len(sample_rows) < 5:
             sample_rows.append(out)
 
+    if callbacks:
+        callbacks.log_entity_count(entity_count)
     return sample_rows

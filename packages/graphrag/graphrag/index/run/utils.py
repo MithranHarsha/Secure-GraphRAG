@@ -9,6 +9,8 @@ from graphrag_storage import Storage, create_storage
 from graphrag_storage.memory_storage import MemoryStorage
 from graphrag_storage.tables.parquet_table_provider import ParquetTableProvider
 from graphrag_storage.tables.table_provider import TableProvider
+from graphrag.callbacks.workflow_callbacks_manager import WorkflowCallbacksManager
+from graphrag.callbacks.observability_callbacks import ObservabilityCallbacks
 from graphrag_storage.tables.table_provider_factory import create_table_provider
 
 from graphrag.callbacks.noop_workflow_callbacks import NoopWorkflowCallbacks
@@ -51,10 +53,13 @@ def create_callback_chain(
 ) -> WorkflowCallbacks:
     """Create a callback manager that encompasses multiple callbacks."""
     manager = WorkflowCallbacksManager()
+
+    manager.register(ObservabilityCallbacks())
+
     for callback in callbacks or []:
         manager.register(callback)
-    return manager
 
+    return manager
 
 def get_update_table_providers(
     config: GraphRagConfig, timestamp: str

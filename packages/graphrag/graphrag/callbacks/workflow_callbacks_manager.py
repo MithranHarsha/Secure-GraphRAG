@@ -56,3 +56,27 @@ class WorkflowCallbacksManager(WorkflowCallbacks):
         for callback in self._callbacks:
             if hasattr(callback, "pipeline_error"):
                 callback.pipeline_error(error)
+
+
+    def log_entity_count(self, count):
+        for callback in self._callbacks:
+            if hasattr(callback, "log_entity_count"):
+                callback.log_entity_count(count)
+
+
+    def log_relationship_count(self, count):
+        for callback in self._callbacks:
+            if hasattr(callback, "log_relationship_count"):
+                callback.log_relationship_count(count)
+
+
+    def log_embedding_count(self, count):
+        for callback in self._callbacks:
+            if hasattr(callback, "log_embedding_count"):
+                callback.log_embedding_count(count)
+
+
+    def log_community_count(self, count):
+        for callback in self._callbacks:
+            if hasattr(callback, "log_community_count"):
+                callback.log_community_count(count)

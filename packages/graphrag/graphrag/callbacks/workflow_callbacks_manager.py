@@ -80,3 +80,9 @@ class WorkflowCallbacksManager(WorkflowCallbacks):
         for callback in self._callbacks:
             if hasattr(callback, "log_community_count"):
                 callback.log_community_count(count)
+
+
+    def log_security_event(self, name, count):
+        for callback in self._callbacks:
+            if hasattr(callback, "log_security_event"):
+                callback.log_security_event(name, count)

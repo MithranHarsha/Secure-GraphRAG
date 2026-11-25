@@ -98,6 +98,7 @@ async def finalize_graph(
     relationship_samples = await finalize_relationships(
         relationships_table,
         degree_map,
+        callbacks,
     )
 
     return {

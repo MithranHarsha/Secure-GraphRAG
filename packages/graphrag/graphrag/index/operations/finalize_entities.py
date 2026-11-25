@@ -79,4 +79,6 @@ async def finalize_entities(
 
     if callbacks and hasattr(callbacks, "log_entity_count"):
         callbacks.log_entity_count(entity_count)
+    if callbacks and hasattr(callbacks, "log_security_event"):
+        callbacks.log_security_event("entities_blocked", blocked_count)
     return sample_rows

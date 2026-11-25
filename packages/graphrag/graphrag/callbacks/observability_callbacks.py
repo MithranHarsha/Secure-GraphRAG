@@ -57,3 +57,9 @@ class ObservabilityCallbacks:
         wandb.log({
             "num_communities": count
         })
+
+    def log_security_event(self, name, count):
+        """Log a security-pipeline counter, e.g. "documents_blocked"."""
+        wandb.log({
+            f"security/{name}": count
+        })

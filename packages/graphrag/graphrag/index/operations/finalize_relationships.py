@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 async def finalize_relationships(
     relationships_table: Table,
     degree_map: dict[str, int],
+    callbacks=None,
 ) -> list[dict[str, Any]]:
     """Deduplicate relationships, enrich with combined degree, and write.
 
@@ -75,5 +76,8 @@ async def finalize_relationships(
 
     if blocked_count:
         logger.info("Security pipeline: %d relationship(s) blocked", blocked_count)
+
+    if callbacks and hasattr(callbacks, "log_security_event"):
+        callbacks.log_security_event("relationships_blocked", blocked_count)
 
     return sample_rows

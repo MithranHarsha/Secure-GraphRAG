@@ -30,7 +30,10 @@ async def run_workflow(
         context.output_table_provider.open("documents") as documents_table,
     ):
         sample, total_count = await load_input_documents(
-            input_reader, documents_table, security_pipeline=security_pipeline
+            input_reader,
+            documents_table,
+            security_pipeline=security_pipeline,
+            callbacks=context.callbacks,
         )
 
         if total_count == 0:
@@ -49,6 +52,7 @@ async def load_input_documents(
     documents_table: Table,
     sample_size: int = 5,
     security_pipeline: SecurityPipeline | None = None,
+    callbacks=None,
 ) -> tuple[pd.DataFrame, int]:
     """Load and parse input documents into a standard format.
 
@@ -102,5 +106,9 @@ async def load_input_documents(
             blocked_count,
             sanitized_count,
         )
+
+    if callbacks and hasattr(callbacks, "log_security_event"):
+        callbacks.log_security_event("documents_blocked", blocked_count)
+        callbacks.log_security_event("documents_sanitized", sanitized_count)
 
     return pd.DataFrame(sample), idx

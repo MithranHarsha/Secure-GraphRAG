@@ -1,0 +1,70 @@
+{
+  "subsets": [
+    {
+      "components": [],
+      "case_level_recall": 0.0,
+      "clean_false_positive_rate": 0.0
+    },
+    {
+      "components": [
+        "pii"
+      ],
+      "case_level_recall": 0.375,
+      "clean_false_positive_rate": 0.0
+    },
+    {
+      "components": [
+        "secret"
+      ],
+      "case_level_recall": 0.375,
+      "clean_false_positive_rate": 0.0
+    },
+    {
+      "components": [
+        "prompt_injection"
+      ],
+      "case_level_recall": 0.375,
+      "clean_false_positive_rate": 0.0
+    },
+    {
+      "components": [
+        "pii",
+        "secret"
+      ],
+      "case_level_recall": 0.6875,
+      "clean_false_positive_rate": 0.0
+    },
+    {
+      "components": [
+        "pii",
+        "prompt_injection"
+      ],
+      "case_level_recall": 0.6875,
+      "clean_false_positive_rate": 0.0
+    },
+    {
+      "components": [
+        "secret",
+        "prompt_injection"
+      ],
+      "case_level_recall": 0.6875,
+      "clean_false_positive_rate": 0.0
+    },
+    {
+      "components": [
+        "pii",
+        "secret",
+        "prompt_injection"
+      ],
+      "case_level_recall": 1.0,
+      "clean_false_positive_rate": 0.0
+    }
+  ],
+  "naive_baseline": {
+    "components": [
+      "naive_email_phone_regex"
+    ],
+    "case_level_recall": 0.1875,
+    "clean_false_positive_rate": 0.0
+  }
+}

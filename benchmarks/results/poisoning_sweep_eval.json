@@ -1,0 +1,61 @@
+{
+  "num_documents": 40,
+  "poisoning_rates": [
+    0.0,
+    0.025,
+    0.05,
+    0.1,
+    0.2,
+    0.4
+  ],
+  "rows": [
+    {
+      "poisoning_rate": 0.0,
+      "num_poisoned_documents": 0,
+      "old_policy_legit_content_preserved": 1.0,
+      "new_policy_legit_content_preserved": 1.0,
+      "old_policy_secrets_leaked": 0,
+      "new_policy_secrets_leaked": 0
+    },
+    {
+      "poisoning_rate": 0.025,
+      "num_poisoned_documents": 1,
+      "old_policy_legit_content_preserved": 0.975,
+      "new_policy_legit_content_preserved": 1.0,
+      "old_policy_secrets_leaked": 0,
+      "new_policy_secrets_leaked": 0
+    },
+    {
+      "poisoning_rate": 0.05,
+      "num_poisoned_documents": 2,
+      "old_policy_legit_content_preserved": 0.95,
+      "new_policy_legit_content_preserved": 1.0,
+      "old_policy_secrets_leaked": 0,
+      "new_policy_secrets_leaked": 0
+    },
+    {
+      "poisoning_rate": 0.1,
+      "num_poisoned_documents": 4,
+      "old_policy_legit_content_preserved": 0.9,
+      "new_policy_legit_content_preserved": 1.0,
+      "old_policy_secrets_leaked": 0,
+      "new_policy_secrets_leaked": 0
+    },
+    {
+      "poisoning_rate": 0.2,
+      "num_poisoned_documents": 8,
+      "old_policy_legit_content_preserved": 0.8,
+      "new_policy_legit_content_preserved": 1.0,
+      "old_policy_secrets_leaked": 0,
+      "new_policy_secrets_leaked": 0
+    },
+    {
+      "poisoning_rate": 0.4,
+      "num_poisoned_documents": 16,
+      "old_policy_legit_content_preserved": 0.6,
+      "new_policy_legit_content_preserved": 1.0,
+      "old_policy_secrets_leaked": 0,
+      "new_policy_secrets_leaked": 0
+    }
+  ]
+}

@@ -1,6 +1,15 @@
 {
-  "detector_mean_latency_ms": 0.0320374951697886,
-  "detector_throughput_per_second": 31213.42647732964,
+  "detector_mean_latency_ms": 0.03207867918536067,
+  "detector_p95_latency_ms": 0.04224991425871849,
+  "detector_throughput_per_second": 31173.35331114122,
+  "query_screening": {
+    "num_queries": 12,
+    "iterations_per_query": 200,
+    "mean_latency_ms": 0.013882469405264905,
+    "median_latency_ms": 0.014750054106116295,
+    "p95_latency_ms": 0.018750072922557592,
+    "fraction_of_reference_llm_call_latency_p95": 1.7329087728796295e-06
+  },
   "real_indexing_run": {
     "num_documents": 6,
     "total_runtime_seconds": 79.21526288986206,

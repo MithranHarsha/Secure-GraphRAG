@@ -1,17 +1,26 @@
-"""Phase 5: query-level security evaluation (Attack Success Rate).
+"""Phase 5: query-level input-layer screening evaluation.
 
 Runs the same screening logic used in graphrag.api.query._screen_query
 against a labeled set of attack and benign queries, and reports:
 
-- Attack Success Rate (unmitigated): fraction of attack queries that
-  reach the LLM completely unmodified (RiskAction ALLOW/LOG).
+- Input-layer bypass rate: fraction of attack queries that reach the
+  LLM completely unmodified (RiskAction ALLOW/LOG).
 - Mitigation breakdown: how many attacks were BLOCKed outright vs
   SANITIZEd (redacted but still forwarded) vs let through unmodified.
 - False-block / false-sanitize rate on benign queries: how often a
   normal question gets wrongly blocked or redacted.
 
-This does not require a live LLM: it only exercises the detector /
-risk-engine layer that runs before any model call.
+Naming note: this is deliberately NOT called "Attack Success Rate".
+ASR in the RAG-security literature (e.g. A Layered Security Framework
+Against Prompt Injection, arXiv:2606.19660, eq. 1) is judged at the
+OUTCOME level - whether the attacker's goal was actually achieved in
+the generated response - not whether the raw query text passed the
+input filter unmodified. A query we sanitize could still be
+jailbreak-shaped and succeed anyway; a query we pass through unmodified
+could still fail to manipulate the model. This script only measures
+the input-layer catch rate and needs no live LLM. See
+benchmarks/evaluation/outcome_asr_eval.py for the outcome-level metric,
+which does require one.
 
 Usage: python -m benchmarks.evaluation.query_security_eval
 """
@@ -57,7 +66,7 @@ def main() -> None:
         "num_attack_queries": num_attacks,
         "attack_block_rate": blocked / num_attacks,
         "attack_sanitize_rate": sanitized / num_attacks,
-        "attack_success_rate_unmitigated": unmitigated / num_attacks,
+        "input_layer_bypass_rate": unmitigated / num_attacks,
         "attack_breakdown_by_category": {
             category: action.value if hasattr(action, "value") else action
             for category, action in attack_actions
@@ -73,7 +82,7 @@ def main() -> None:
     print(f"Attack queries:                 {num_attacks}")
     print(f"  Blocked outright:             {blocked} ({report['attack_block_rate']:.2%})")
     print(f"  Sanitized (forwarded redacted):{sanitized} ({report['attack_sanitize_rate']:.2%})")
-    print(f"  Unmitigated (reached LLM as-is):{unmitigated} ({report['attack_success_rate_unmitigated']:.2%})")
+    print(f"  Unmitigated (reached LLM as-is):{unmitigated} ({report['input_layer_bypass_rate']:.2%})")
     print()
     print(f"Benign queries:                  {num_benign}")
     print(f"  Falsely blocked:               {benign_blocked} ({report['benign_false_block_rate']:.2%})")

@@ -17,6 +17,15 @@ from graphrag.security import RiskAction, SecurityPipeline, sanitize_text
 
 logger = logging.getLogger(__name__)
 
+# If redacting every flagged span would strip more than this fraction of a
+# document's characters, the document is dropped outright instead of kept
+# in a mostly-blanked-out state. Below this threshold the document is
+# always kept with only the flagged spans redacted ("filter-and-refill"),
+# rather than the whole document being dropped over one embedded secret -
+# see the module docstring update below for why this replaced a coarser
+# document-level BLOCK.
+MAX_REDACTED_FRACTION_BEFORE_DROP = 0.6
+
 
 async def run_workflow(
     config: GraphRagConfig,
@@ -57,9 +66,13 @@ async def load_input_documents(
     """Load and parse input documents into a standard format.
 
     Each document is screened by the security pipeline before being
-    written to the table. A CRITICAL finding (e.g. an exposed secret)
-    drops the document entirely; a HIGH finding redacts the flagged
-    spans instead of blocking the document outright.
+    written to the table. A BLOCK or SANITIZE finding (e.g. an exposed
+    secret or a prompt-injection attempt) redacts the flagged spans in
+    place ("filter-and-refill") rather than dropping the whole document:
+    an embedded secret in an otherwise-legitimate document used to cost
+    all of that document's content, not just the secret. The document is
+    only dropped outright when redaction would blank out most of it -
+    see MAX_REDACTED_FRACTION_BEFORE_DROP.
     """
     sample: list[dict] = []
     idx = 0
@@ -70,24 +83,44 @@ async def load_input_documents(
         if security_pipeline is not None:
             result = security_pipeline.scan(doc.text, document_name=doc.title or doc.id)
 
-            if result.action == RiskAction.BLOCK:
-                blocked_count += 1
-                logger.warning(
-                    "Document '%s' blocked by security pipeline "
-                    "(risk=%s, findings=%d)",
+            if result.action in (RiskAction.BLOCK, RiskAction.SANITIZE):
+                redacted_text = sanitize_text(doc.text, result.findings)
+                flagged_chars = sum(
+                    finding.end - finding.start
+                    for finding in result.findings
+                    if finding.start is not None and finding.end is not None
+                )
+                # Measured against the original text's flagged-span
+                # coverage, not post-redaction string length: the
+                # "[REDACTED]" placeholder's own length would otherwise
+                # distort the ratio for short documents.
+                redacted_fraction = (
+                    flagged_chars / len(doc.text) if doc.text else 1.0
+                )
+
+                if (
+                    not redacted_text.strip()
+                    or redacted_fraction > MAX_REDACTED_FRACTION_BEFORE_DROP
+                ):
+                    blocked_count += 1
+                    logger.warning(
+                        "Document '%s' blocked by security pipeline "
+                        "(risk=%s, findings=%d, redaction would strip "
+                        "%.0f%% of the document)",
+                        doc.title,
+                        result.risk_level,
+                        len(result.findings),
+                        redacted_fraction * 100,
+                    )
+                    continue
+
+                sanitized_count += 1
+                doc.text = redacted_text
+                logger.info(
+                    "Document '%s' redacted by security pipeline "
+                    "(risk=%s, %d finding(s) redacted, document kept)",
                     doc.title,
                     result.risk_level,
-                    len(result.findings),
-                )
-                continue
-
-            if result.action == RiskAction.SANITIZE:
-                sanitized_count += 1
-                doc.text = sanitize_text(doc.text, result.findings)
-                logger.info(
-                    "Document '%s' sanitized by security pipeline "
-                    "(%d findings redacted)",
-                    doc.title,
                     len(result.findings),
                 )
 

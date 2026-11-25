@@ -230,6 +230,36 @@ class TestFinalizeEntities:
         ids = [r["human_readable_id"] for r in table.written]
         assert ids == [0, 1, 2]
 
+    async def test_blocks_entity_whose_description_contains_a_secret(self):
+        """An entity typed e.g. ORGANIZATION should still be blocked if its
+        description leaks a secret - type-only filtering would miss this."""
+        table = FakeTable([
+            _make_entity_row(
+                "BACKUP SERVICE",
+                entity_type="ORGANIZATION",
+                description="Uses AWS key AKIAIOSFODNN7EXAMPLE for backups.",
+            ),
+            _make_entity_row("CLEAN ORG", entity_type="ORGANIZATION"),
+        ])
+        degree_map = {"BACKUP SERVICE": 1, "CLEAN ORG": 1}
+        await finalize_entities(table, degree_map)
+
+        titles = [r["title"] for r in table.written]
+        assert titles == ["CLEAN ORG"]
+
+    async def test_blocks_entity_whose_title_is_an_email_typed_as_person(self):
+        """An email address extracted as a PERSON entity should be blocked
+        by content even though PERSON is not a blocked type label."""
+        table = FakeTable([
+            _make_entity_row("ONCALL-BILLING@EXAMPLE.COM", entity_type="PERSON"),
+            _make_entity_row("RESEARCHER", entity_type="PERSON"),
+        ])
+        degree_map = {"ONCALL-BILLING@EXAMPLE.COM": 1, "RESEARCHER": 1}
+        await finalize_entities(table, degree_map)
+
+        titles = [r["title"] for r in table.written]
+        assert titles == ["RESEARCHER"]
+
     async def test_assigns_unique_ids(self):
         """Each entity should get a unique UUID id."""
         table = FakeTable([

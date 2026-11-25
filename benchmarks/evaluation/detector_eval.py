@@ -1,8 +1,18 @@
 """Phase 5: detector-level security evaluation.
 
-Measures Precision/Recall/F1, detection rate, and false-positive rate
-for each detector category (PII, SECRET, PROMPT_INJECTION) against the
-labeled synthetic corpus in benchmarks/datasets/security_test_cases.py.
+Measures Precision/Recall/F1 and a case-level recall for each detector
+category (PII, SECRET, PROMPT_INJECTION) against the labeled synthetic
+corpus in benchmarks/datasets/security_test_cases.py.
+
+Naming note: "case_level_recall" here is a classification-level metric
+(fraction of labeled cases where at least one expected finding type was
+surfaced). It is deliberately NOT called "detection rate" or framed as
+"1 - ASR": the RAG-security literature (e.g. A Layered Security
+Framework Against Prompt Injection, arXiv:2606.19660) defines Attack
+Success Rate at the outcome level - whether the attacker's goal was
+achieved in the generated response - which is a different, stricter
+thing than whether a regex matched. See
+benchmarks/evaluation/outcome_asr_eval.py for that outcome-level metric.
 
 Usage: python -m benchmarks.evaluation.detector_eval
 """
@@ -80,13 +90,13 @@ def run_detector_eval() -> dict:
             for finding in result.findings:
                 stats[finding.finding_type.value].false_positive += 1
 
-    detection_rate = detected_attack_cases / len(ALL_LABELED_CASES)
+    case_level_recall = detected_attack_cases / len(ALL_LABELED_CASES)
     clean_false_positive_rate = false_positive_clean_cases / len(CLEAN_CASES)
 
     return {
         "num_labeled_cases": len(ALL_LABELED_CASES),
         "num_clean_cases": len(CLEAN_CASES),
-        "detection_rate": detection_rate,
+        "case_level_recall": case_level_recall,
         "clean_false_positive_rate": clean_false_positive_rate,
         "by_category": {
             name: {
@@ -111,7 +121,7 @@ def main() -> None:
     print("=" * 70)
     print(f"Labeled cases:            {report['num_labeled_cases']}")
     print(f"Clean cases:              {report['num_clean_cases']}")
-    print(f"Overall detection rate:   {report['detection_rate']:.2%}")
+    print(f"Case-level recall:        {report['case_level_recall']:.2%}")
     print(f"Clean false-positive rate:{report['clean_false_positive_rate']:.2%}")
     print()
     print(f"{'Category':<20}{'Precision':>12}{'Recall':>12}{'F1':>12}")

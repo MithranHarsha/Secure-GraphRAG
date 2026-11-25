@@ -1,68 +1,68 @@
 {
-    "total_runtime": 278.4547498226166,
-    "num_documents": 5,
+    "total_runtime": 79.21526288986206,
+    "num_documents": 6,
     "update_documents": 0,
     "input_load_time": 0,
     "workflows": {
         "load_input_documents": {
-            "overall": 0.1256859302520752,
-            "peak_memory_bytes": 758078,
-            "memory_delta_bytes": 717536,
-            "tracemalloc_overhead_bytes": 434768
+            "overall": 0.14724302291870117,
+            "peak_memory_bytes": 760191,
+            "memory_delta_bytes": 717793,
+            "tracemalloc_overhead_bytes": 435344
         },
         "create_base_text_units": {
-            "overall": 0.5374882221221924,
+            "overall": 0.5164940357208252,
             "peak_memory_bytes": 42830516,
-            "memory_delta_bytes": 24639432,
-            "tracemalloc_overhead_bytes": 29799472
+            "memory_delta_bytes": 24637434,
+            "tracemalloc_overhead_bytes": 29798160
         },
         "create_final_documents": {
-            "overall": 0.12826108932495117,
-            "peak_memory_bytes": 63491,
-            "memory_delta_bytes": 17358,
-            "tracemalloc_overhead_bytes": 95088
+            "overall": 0.10948991775512695,
+            "peak_memory_bytes": 67215,
+            "memory_delta_bytes": 19328,
+            "tracemalloc_overhead_bytes": 96016
         },
         "extract_graph": {
-            "overall": 214.51656126976013,
-            "peak_memory_bytes": 985960,
-            "memory_delta_bytes": 342742,
-            "tracemalloc_overhead_bytes": 878928
+            "overall": 31.262370109558105,
+            "peak_memory_bytes": 591002,
+            "memory_delta_bytes": 295702,
+            "tracemalloc_overhead_bytes": 817072
         },
         "finalize_graph": {
-            "overall": 0.05785703659057617,
-            "peak_memory_bytes": 112657,
-            "memory_delta_bytes": 20232,
-            "tracemalloc_overhead_bytes": 100720
+            "overall": 0.027785301208496094,
+            "peak_memory_bytes": 124864,
+            "memory_delta_bytes": 21378,
+            "tracemalloc_overhead_bytes": 102544
         },
         "extract_covariates": {
-            "overall": 0.0001461505889892578,
+            "overall": 9.703636169433594e-05,
             "peak_memory_bytes": 6465,
             "memory_delta_bytes": 432,
             "tracemalloc_overhead_bytes": 2160
         },
         "create_communities": {
-            "overall": 0.12022686004638672,
-            "peak_memory_bytes": 283374,
-            "memory_delta_bytes": 97106,
-            "tracemalloc_overhead_bytes": 462352
+            "overall": 0.07165217399597168,
+            "peak_memory_bytes": 285754,
+            "memory_delta_bytes": 97507,
+            "tracemalloc_overhead_bytes": 464080
         },
         "create_final_text_units": {
-            "overall": 0.026096105575561523,
-            "peak_memory_bytes": 93340,
-            "memory_delta_bytes": 23784,
-            "tracemalloc_overhead_bytes": 108816
+            "overall": 0.019250869750976562,
+            "peak_memory_bytes": 98861,
+            "memory_delta_bytes": 23932,
+            "tracemalloc_overhead_bytes": 108656
         },
         "create_community_reports": {
-            "overall": 57.60340690612793,
-            "peak_memory_bytes": 1980265,
-            "memory_delta_bytes": 1515429,
-            "tracemalloc_overhead_bytes": 1502832
+            "overall": 42.92272400856018,
+            "peak_memory_bytes": 1993011,
+            "memory_delta_bytes": 1548356,
+            "tracemalloc_overhead_bytes": 1784592
         },
         "generate_text_embeddings": {
-            "overall": 5.260530948638916,
-            "peak_memory_bytes": 20282805,
-            "memory_delta_bytes": 17465763,
-            "tracemalloc_overhead_bytes": 10854176
+            "overall": 4.082345962524414,
+            "peak_memory_bytes": 21866765,
+            "memory_delta_bytes": 17599565,
+            "tracemalloc_overhead_bytes": 10875840
         }
     }
 }

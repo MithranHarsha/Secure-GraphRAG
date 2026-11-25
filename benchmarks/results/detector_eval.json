@@ -1,7 +1,7 @@
 {
   "num_labeled_cases": 16,
   "num_clean_cases": 8,
-  "detection_rate": 1.0,
+  "case_level_recall": 1.0,
   "clean_false_positive_rate": 0.0,
   "by_category": {
     "PII": {

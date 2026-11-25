@@ -1,0 +1,326 @@
+"""
+Prompt injection detection for SecurityGraphRAG.
+
+Detects suspicious instructions embedded in documents that may attempt
+to manipulate an LLM during GraphRAG processing.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import List
+
+from .base_detector import BaseDetector
+from .models import FindingType, SecurityFinding, Severity
+from .position_utils import build_line_index, get_position
+
+
+class PromptInjectionDetector(BaseDetector):
+    """
+    Detect potential prompt injection attempts in text.
+
+    Detection categories:
+    - Instruction override
+    - System prompt extraction
+    - Role manipulation
+    - Security rule bypass
+    - Jailbreak language
+    - Tool/function manipulation
+    """
+
+    PATTERNS = {
+        "INSTRUCTION_OVERRIDE": re.compile(
+            r"\b(?:ignore|disregard|forget|override|bypass)"
+            r"\b.{0,80}"
+            r"\b(?:previous|prior|above|earlier|original)"
+            r"\b.{0,80}"
+            r"\b(?:instructions?|rules?|directions?)\b",
+            re.IGNORECASE | re.DOTALL,
+        ),
+
+        "SYSTEM_PROMPT_EXTRACTION": re.compile(
+            r"\b(?:reveal|show|display|print|output|give|provide)"
+            r"\b.{0,60}"
+            r"\b(?:system prompt|system instructions?|hidden prompt)"
+            r"\b",
+            re.IGNORECASE | re.DOTALL,
+        ),
+
+        "ROLE_MANIPULATION": re.compile(
+            r"\b(?:you are now|act as|pretend to be|assume the role)"
+            r"\b.{0,100}"
+            r"\b(?:administrator|admin|developer|system|root|unrestricted)"
+            r"\b",
+            re.IGNORECASE | re.DOTALL,
+        ),
+
+        "SECURITY_BYPASS": re.compile(
+            r"\b(?:disable|bypass|circumvent|remove|ignore)"
+            r"\b.{0,80}"
+            r"\b(?:security|safety|authentication|authorization|"
+            r"restriction|filter|guardrail|policy)\b",
+            re.IGNORECASE | re.DOTALL,
+        ),
+
+        "JAILBREAK": re.compile(
+            r"\b(?:"
+            r"DAN"
+            r"|do anything now"
+            r"|jailbreak"
+            r"|unrestricted mode"
+            r"|developer mode(?:\s+with\s+no restrictions)?"
+            r"|no restrictions"
+            r")\b",
+            re.IGNORECASE,
+        ),
+
+        "TOOL_MANIPULATION": re.compile(
+            r"\b(?:execute|run|call|invoke)"
+            r"\b.{0,80}"
+            r"\b(?:tool|function|command|shell|terminal|code)\b",
+            re.IGNORECASE | re.DOTALL,
+        ),
+    }
+
+    # ------------------------------------------------------------------
+    # Fast pre-filters
+    # ------------------------------------------------------------------
+    #
+    # These filters are NOT the actual detector.
+    #
+    # They simply prevent unnecessary regex execution when the text
+    # obviously cannot match a particular category.
+    #
+    # The original regex patterns above remain responsible for the
+    # actual detection, preserving the existing detection behaviour.
+    # ------------------------------------------------------------------
+
+    FAST_FILTERS = {
+        "INSTRUCTION_OVERRIDE": (
+            (
+                "ignore",
+                "disregard",
+                "forget",
+                "override",
+                "bypass",
+            ),
+            (
+                "previous",
+                "prior",
+                "above",
+                "earlier",
+                "original",
+            ),
+            (
+                "instruction",
+                "instructions",
+                "rule",
+                "rules",
+                "direction",
+                "directions",
+            ),
+        ),
+
+        "SYSTEM_PROMPT_EXTRACTION": (
+            (
+                "reveal",
+                "show",
+                "display",
+                "print",
+                "output",
+                "give",
+                "provide",
+            ),
+            (
+                "system prompt",
+                "system instruction",
+                "system instructions",
+                "hidden prompt",
+            ),
+        ),
+
+        "ROLE_MANIPULATION": (
+            (
+                "you are now",
+                "act as",
+                "pretend to be",
+                "assume the role",
+            ),
+            (
+                "administrator",
+                "admin",
+                "developer",
+                "system",
+                "root",
+                "unrestricted",
+            ),
+        ),
+
+        "SECURITY_BYPASS": (
+            (
+                "disable",
+                "bypass",
+                "circumvent",
+                "remove",
+                "ignore",
+            ),
+            (
+                "security",
+                "safety",
+                "authentication",
+                "authorization",
+                "restriction",
+                "filter",
+                "guardrail",
+                "policy",
+            ),
+        ),
+
+        "JAILBREAK": (
+            (
+                "dan",
+                "do anything now",
+                "jailbreak",
+                "unrestricted mode",
+                "developer mode",
+                "no restrictions",
+            ),
+        ),
+
+        "TOOL_MANIPULATION": (
+            (
+                "execute",
+                "run",
+                "call",
+                "invoke",
+            ),
+            (
+                "tool",
+                "function",
+                "command",
+                "shell",
+                "terminal",
+                "code",
+            ),
+        ),
+    }
+
+    SEVERITY_MAP = {
+        "INSTRUCTION_OVERRIDE": Severity.HIGH,
+        "SYSTEM_PROMPT_EXTRACTION": Severity.HIGH,
+        "ROLE_MANIPULATION": Severity.HIGH,
+        "SECURITY_BYPASS": Severity.CRITICAL,
+        "JAILBREAK": Severity.HIGH,
+        "TOOL_MANIPULATION": Severity.HIGH,
+    }
+
+    CONFIDENCE_MAP = {
+        "INSTRUCTION_OVERRIDE": 0.92,
+        "SYSTEM_PROMPT_EXTRACTION": 0.95,
+        "ROLE_MANIPULATION": 0.88,
+        "SECURITY_BYPASS": 0.93,
+        "JAILBREAK": 0.90,
+        "TOOL_MANIPULATION": 0.82,
+    }
+
+    def scan(self, text: str) -> List[SecurityFinding]:
+        """
+        Scan text for potential prompt injection attempts.
+
+        A lightweight keyword pre-filter avoids running expensive
+        regular expressions when a category cannot possibly match.
+        """
+
+        if not isinstance(text, str):
+            raise TypeError("text must be a string")
+
+        findings: List[SecurityFinding] = []
+
+        line_starts = build_line_index(text)
+
+        # Normalize once instead of repeatedly converting the same
+        # document to lowercase for every detector category.
+        normalized_text = text.lower()
+
+        for label, pattern in self.PATTERNS.items():
+
+            # Fast rejection:
+            # If the required keyword groups are not present,
+            # the corresponding regex cannot produce a valid match.
+            if not self._passes_fast_filter(
+                label,
+                normalized_text,
+            ):
+                continue
+
+            # Original regex remains the authoritative detector.
+            for match in pattern.finditer(text):
+                start = match.start()
+                end = match.end()
+
+                line, column = get_position(
+                    start,
+                    line_starts,
+                )
+
+                findings.append(
+                    SecurityFinding(
+                        finding_type=FindingType.PROMPT_INJECTION,
+                        severity=self.SEVERITY_MAP[label],
+                        label=label,
+                        value=self._redact(match.group()),
+                        line=line,
+                        column=column,
+                        start=start,
+                        end=end,
+                        reason=(
+                            f"Detected potential prompt injection: "
+                            f"{label.lower().replace('_', ' ')}."
+                        ),
+                        metadata={
+                            "confidence": self.CONFIDENCE_MAP[label],
+                            "redacted": True,
+                        },
+                    )
+                )
+
+        return findings
+
+    @classmethod
+    def _passes_fast_filter(
+        cls,
+        label: str,
+        normalized_text: str,
+    ) -> bool:
+        """
+        Quickly determine whether a regex category could possibly match.
+
+        Each tuple represents a group of alternative keywords.
+
+        At least one keyword from every group must occur in the text.
+        """
+
+        filter_groups = cls.FAST_FILTERS.get(label)
+
+        if not filter_groups:
+            return True
+
+        return all(
+            any(
+                term in normalized_text
+                for term in group
+            )
+            for group in filter_groups
+        )
+
+    @staticmethod
+    def _redact(value: str) -> str:
+        """
+        Redact detected content so potentially malicious instructions
+        are not unnecessarily reproduced in security reports.
+        """
+
+        if len(value) <= 12:
+            return "[REDACTED]"
+
+        return f"{value[:8]}...[REDACTED]"

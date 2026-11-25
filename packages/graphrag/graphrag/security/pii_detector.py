@@ -31,23 +31,71 @@ class PIIDetector(BaseDetector):
         "EMAIL": re.compile(
             r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"
         ),
+
         "PHONE": re.compile(
-        r"(?<!\w)"
-        r"(?:"
-        r"\+91[\s.-]?\d{5}[\s.-]?\d{5}"
-        r"|"
-        r"\+?\d{1,3}[\s.-]?\(?\d{3,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}"
-        r"|"
-        r"\d{10}"
-        r")"
-        r"(?!\w)"
+            r"(?<!\w)"
+            r"(?:"
+            r"\+91[\s.-]?\d{5}[\s.-]?\d{5}"
+            r"|"
+            r"\+?\d{1,3}[\s.-]?\(?\d{3,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}"
+            r"|"
+            r"\d{10}"
+            r")"
+            r"(?!\w)"
         ),
+
         "CREDIT_CARD": re.compile(
             r"\b(?:\d[ -]*?){13,19}\b"
         ),
+
         "IP_ADDRESS": re.compile(
             r"\b(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)"
             r"(?:\.(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)){3}\b"
+        ),
+    }
+
+    # Cheap indicators used before running the expensive regexes.
+    #
+    # These do NOT perform detection themselves.
+    # They only decide which regexes are worth running.
+    FAST_FILTERS = {
+        "EMAIL": (
+            ("@",),
+            (".",),
+        ),
+
+        "PHONE": (
+            (
+                "0",
+                "1",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8",
+                "9",
+            ),
+        ),
+
+        "CREDIT_CARD": (
+            (
+                "0",
+                "1",
+                "2",
+                "3",
+                "4",
+                "5",
+                "6",
+                "7",
+                "8",
+                "9",
+            ),
+        ),
+
+        "IP_ADDRESS": (
+            (".",),
         ),
     }
 
@@ -58,59 +106,111 @@ class PIIDetector(BaseDetector):
         "IP_ADDRESS": Severity.LOW,
     }
 
+    CONFIDENCE_MAP = {
+        "EMAIL": 0.99,
+        "PHONE": 0.85,
+        "CREDIT_CARD": 0.90,
+        "IP_ADDRESS": 0.95,
+    }
+
     def scan(self, text: str) -> List[SecurityFinding]:
         """
         Scan text for personally identifiable information.
 
-        Parameters
-        ----------
-        text : str
-            Input text to scan.
-
-        Returns
-        -------
-        List[SecurityFinding]
-            List of detected PII findings.
+        A lightweight pre-filter avoids unnecessary regex searches
+        when the input clearly cannot contain a particular category.
         """
+
         if not isinstance(text, str):
             raise TypeError("text must be a string")
 
         findings: List[SecurityFinding] = []
 
         for label, pattern in self.PATTERNS.items():
+
+            # Skip expensive regex evaluation when the text does not
+            # contain the basic characters required by the category.
+            if not self._passes_fast_filter(label, text):
+                continue
+
             for match in pattern.finditer(text):
                 start = match.start()
                 end = match.end()
 
-                line, column = self._get_position(text, start)
-
-                finding = SecurityFinding(
-                    finding_type=FindingType.PII,
-                    severity=self.SEVERITY_MAP[label],
-                    label=label,
-                    value=match.group(),
-                    line=line,
-                    column=column,
-                    start=start,
-                    end=end,
-                    reason=f"Detected potential {label.lower().replace('_', ' ')}.",
-                    metadata={
-                        "confidence": self._get_confidence(label),
-                    },
+                line, column = self._get_position(
+                    text,
+                    start,
                 )
 
-                findings.append(finding)
+                findings.append(
+                    SecurityFinding(
+                        finding_type=FindingType.PII,
+                        severity=self.SEVERITY_MAP[label],
+                        label=label,
+                        value=match.group(),
+                        line=line,
+                        column=column,
+                        start=start,
+                        end=end,
+                        reason=(
+                            f"Detected potential "
+                            f"{label.lower().replace('_', ' ')}."
+                        ),
+                        metadata={
+                            "confidence": self.CONFIDENCE_MAP[label],
+                        },
+                    )
+                )
 
         return findings
 
-    @staticmethod
-    def _get_position(text: str, position: int) -> tuple[int, int]:
+    @classmethod
+    def _passes_fast_filter(
+        cls,
+        label: str,
+        text: str,
+    ) -> bool:
         """
-        Convert a character position into a 1-indexed line and column.
-        """
-        line = text.count("\n", 0, position) + 1
+        Quickly determine whether a PII category could possibly match.
 
-        last_newline = text.rfind("\n", 0, position)
+        Each group contains alternative indicators.
+
+        At least one indicator from every group must be present.
+        """
+
+        filter_groups = cls.FAST_FILTERS.get(label)
+
+        if not filter_groups:
+            return True
+
+        return all(
+            any(
+                indicator in text
+                for indicator in group
+            )
+            for group in filter_groups
+        )
+
+    @staticmethod
+    def _get_position(
+        text: str,
+        position: int,
+    ) -> tuple[int, int]:
+        """
+        Convert a character position into a 1-indexed line/column.
+        """
+
+        line = text.count(
+            "\n",
+            0,
+            position,
+        ) + 1
+
+        last_newline = text.rfind(
+            "\n",
+            0,
+            position,
+        )
 
         if last_newline == -1:
             column = position + 1
@@ -118,17 +218,3 @@ class PIIDetector(BaseDetector):
             column = position - last_newline
 
         return line, column
-
-    @staticmethod
-    def _get_confidence(label: str) -> float:
-        """
-        Return a baseline confidence score for each detection type.
-        """
-        confidence_map = {
-            "EMAIL": 0.99,
-            "PHONE": 0.85,
-            "CREDIT_CARD": 0.90,
-            "IP_ADDRESS": 0.95,
-        }
-
-        return confidence_map.get(label, 0.80)

@@ -13,6 +13,7 @@ from graphrag_storage.tables.table import Table
 from graphrag.config.models.graph_rag_config import GraphRagConfig
 from graphrag.index.typing.context import PipelineRunContext
 from graphrag.index.typing.workflow import WorkflowFunctionOutput
+from graphrag.security import RiskAction, SecurityPipeline, sanitize_text
 
 logger = logging.getLogger(__name__)
 
@@ -23,11 +24,14 @@ async def run_workflow(
 ) -> WorkflowFunctionOutput:
     """Load and parse input documents into a standard format."""
     input_reader = create_input_reader(config.input, context.input_storage)
+    security_pipeline = SecurityPipeline()
 
     async with (
         context.output_table_provider.open("documents") as documents_table,
     ):
-        sample, total_count = await load_input_documents(input_reader, documents_table)
+        sample, total_count = await load_input_documents(
+            input_reader, documents_table, security_pipeline=security_pipeline
+        )
 
         if total_count == 0:
             msg = "Error reading documents, please see logs."
@@ -41,13 +45,48 @@ async def run_workflow(
 
 
 async def load_input_documents(
-    input_reader: InputReader, documents_table: Table, sample_size: int = 5
+    input_reader: InputReader,
+    documents_table: Table,
+    sample_size: int = 5,
+    security_pipeline: SecurityPipeline | None = None,
 ) -> tuple[pd.DataFrame, int]:
-    """Load and parse input documents into a standard format."""
+    """Load and parse input documents into a standard format.
+
+    Each document is screened by the security pipeline before being
+    written to the table. A CRITICAL finding (e.g. an exposed secret)
+    drops the document entirely; a HIGH finding redacts the flagged
+    spans instead of blocking the document outright.
+    """
     sample: list[dict] = []
     idx = 0
+    blocked_count = 0
+    sanitized_count = 0
 
     async for doc in input_reader:
+        if security_pipeline is not None:
+            result = security_pipeline.scan(doc.text, document_name=doc.title or doc.id)
+
+            if result.action == RiskAction.BLOCK:
+                blocked_count += 1
+                logger.warning(
+                    "Document '%s' blocked by security pipeline "
+                    "(risk=%s, findings=%d)",
+                    doc.title,
+                    result.risk_level,
+                    len(result.findings),
+                )
+                continue
+
+            if result.action == RiskAction.SANITIZE:
+                sanitized_count += 1
+                doc.text = sanitize_text(doc.text, result.findings)
+                logger.info(
+                    "Document '%s' sanitized by security pipeline "
+                    "(%d findings redacted)",
+                    doc.title,
+                    len(result.findings),
+                )
+
         row = asdict(doc)
         row["human_readable_id"] = idx
         if "raw_data" not in row:
@@ -56,5 +95,12 @@ async def load_input_documents(
         if len(sample) < sample_size:
             sample.append(row)
         idx += 1
+
+    if blocked_count or sanitized_count:
+        logger.info(
+            "Security pipeline: %d document(s) blocked, %d sanitized",
+            blocked_count,
+            sanitized_count,
+        )
 
     return pd.DataFrame(sample), idx

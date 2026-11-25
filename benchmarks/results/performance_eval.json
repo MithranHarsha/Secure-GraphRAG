@@ -1,0 +1,22 @@
+{
+  "detector_mean_latency_ms": 0.03277569240890443,
+  "detector_throughput_per_second": 30510.415692341623,
+  "real_indexing_run": {
+    "num_documents": 5,
+    "total_runtime_seconds": 278.4547498226166,
+    "workflow_breakdown_seconds": {
+      "load_input_documents": 0.1256859302520752,
+      "create_base_text_units": 0.5374882221221924,
+      "create_final_documents": 0.12826108932495117,
+      "extract_graph": 214.51656126976013,
+      "finalize_graph": 0.05785703659057617,
+      "extract_covariates": 0.0001461505889892578,
+      "create_communities": 0.12022686004638672,
+      "create_final_text_units": 0.026096105575561523,
+      "create_community_reports": 57.60340690612793,
+      "generate_text_embeddings": 5.260530948638916
+    },
+    "security_relevant_time_seconds": 0.18354296684265137,
+    "security_overhead_fraction_of_total_runtime": 0.0006591482708036884
+  }
+}

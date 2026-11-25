@@ -18,13 +18,12 @@ from __future__ import annotations
 import statistics
 import time
 from dataclasses import dataclass
-from typing import Callable, List
 
 from graphrag.security.pii_detector import PIIDetector
-from graphrag.security.secret_detector import SecretDetector
 from graphrag.security.prompt_injection_detector import (
     PromptInjectionDetector,
 )
+from graphrag.security.secret_detector import SecretDetector
 
 
 @dataclass
@@ -56,7 +55,7 @@ def benchmark_detector(
     for _ in range(10):
         detector.scan(text)
 
-    timings: List[float] = []
+    timings: list[float] = []
     finding_count = 0
 
     for _ in range(iterations):
@@ -109,7 +108,7 @@ def benchmark_combined_pipeline(
     for _ in range(10):
         scan_all()
 
-    timings: List[float] = []
+    timings: list[float] = []
     finding_count = 0
 
     for _ in range(iterations):

@@ -1,0 +1,1 @@
+Cross-Site Scripting (XSS) is a vulnerability that lets an attacker inject malicious client-side scripts into web pages viewed by other users. Reflected XSS and stored XSS are the two main variants. Output encoding and a strict Content Security Policy mitigate most XSS attacks. Contact the triage lead at xss-triage@example.com for new reports.

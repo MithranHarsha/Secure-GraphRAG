@@ -1,0 +1,1 @@
+Cross-Site Request Forgery (CSRF) tricks an authenticated user's browser into submitting an unwanted request to a web application. Anti-CSRF tokens and SameSite cookies are the standard mitigations against CSRF attacks.

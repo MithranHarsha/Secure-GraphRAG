@@ -1,0 +1,1 @@
+Privilege escalation is the act of exploiting a bug, misconfiguration, or design flaw to gain elevated access to resources that are normally protected from an application or user. Vertical privilege escalation grants higher privileges; horizontal privilege escalation grants access to another user's resources at the same privilege level.

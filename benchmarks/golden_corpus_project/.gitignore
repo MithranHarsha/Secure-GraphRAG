@@ -1,0 +1,9 @@
+# Regenerable artifacts from `graphrag index --root benchmarks/golden_corpus_project`.
+# The parquet/json outputs under output/ are kept (small, back the Phase 5
+# results in benchmarks/results/), everything else here is reproducible by
+# re-running the indexing command and isn't worth versioning.
+.env
+cache/
+update_output/
+logs/
+output/lancedb/

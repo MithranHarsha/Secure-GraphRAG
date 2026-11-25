@@ -1,0 +1,1 @@
+A buffer overflow occurs when a program writes more data to a fixed-size buffer than it can hold, corrupting adjacent memory. Attackers use buffer overflows to crash a program or execute arbitrary code. Bounds checking and memory-safe languages reduce the risk of buffer overflow vulnerabilities.

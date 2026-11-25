@@ -9,7 +9,6 @@ from io import StringIO
 
 from graphrag.security.pipeline import SecurityPipeline
 
-
 SAMPLE_DOCUMENT = """
 This is a sample enterprise document used for performance profiling.
 

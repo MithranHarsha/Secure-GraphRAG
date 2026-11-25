@@ -1,0 +1,1 @@
+Post-incident review: a CSRF vulnerability in the billing portal was reported by a researcher. The on-call engineer, reachable at oncall-billing@example.com, deployed a SameSite cookie fix within four hours of the report.

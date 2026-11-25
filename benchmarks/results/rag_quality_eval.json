@@ -1,0 +1,167 @@
+{
+  "num_questions": 6,
+  "num_expected_docs_indexed": 5,
+  "num_expected_docs_blocked_by_security": 1,
+  "mrr": 0.38055555555555554,
+  "recall_at_k": 0.8333333333333334,
+  "avg_keyword_grounding_score": 1.0,
+  "mrr_on_indexed_docs_only": 0.45666666666666667,
+  "per_question": [
+    {
+      "question": "What is SQL Injection and how is it prevented?",
+      "expected_doc": "sql_injection.txt",
+      "expected_doc_was_indexed": false,
+      "retrieved_titles_at_k": [
+        "privilege_escalation.txt",
+        "csrf_incident.txt",
+        "xss.txt",
+        "buffer_overflow.txt",
+        "csrf.txt"
+      ],
+      "rank_of_expected_doc": null,
+      "reciprocal_rank": 0.0,
+      "hit_at_k": false,
+      "keywords_expected": [
+        "sql injection",
+        "parameterized",
+        "prepared statement"
+      ],
+      "keywords_found": [
+        "sql injection",
+        "parameterized",
+        "prepared statement"
+      ],
+      "keyword_grounding_score": 1.0,
+      "response": "**What is SQL Injection?**\n==========================\n\nSQL Injection is a type of attack where an attacker injects malicious SQL code into a web application's database queries, potentially leading to unauthorized data access, modification, or even complete database compromise. This occurs when user input is not properly sanitized or validated, allowing attackers to inject malicious SQL statements.\n\n**How is SQL Injection Prevention Done?**\n-----------------------------------------\n\nFortunately, SQL Injection can be prevented through a combination of:\n\n### 1. Input Validation and Sanitization\n\n Ensuring that user input is thoroughly validated and sanitized before being inserted into SQL queries can prevent malicious code from being executed.\n\n### 2. Prepared Statements\n\n Using prepared statements, also known as parameterized queries, can separate the SQL code from user input, preventing code injection.\n\n### 3. Least Privilege Principle\n\n Granting database users only the necessary privileges to perform their tasks minimizes the damage in case of a successful attack.\n\n### 4. Regular Security Audits and Patching\n\n Regularly reviewing database configurations and patching vulnerable systems can help prevent exploitation of known vulnerabilities.\n\n### Example of Prepared Statements in Action\n\nThe application uses prepared statements to execute SQL queries, as demonstrated in this example [Data: Sources (0)].\n\nExample code sample:\n```sql\nPREPARE stmt FROM 'SELECT * FROM users WHERE username = ? AND password = ?';\nEXECUTE stmt USING 'username', 'password';\n```\nBy using prepared statements, the application ensures that user input is properly sanitized, preventing SQL Injection attacks.\n\nIt is essential to note that these measures should be implemented together for effective SQL Injection prevention."
+    },
+    {
+      "question": "What are the two main variants of Cross-Site Scripting?",
+      "expected_doc": "xss.txt",
+      "expected_doc_was_indexed": true,
+      "retrieved_titles_at_k": [
+        "privilege_escalation.txt",
+        "csrf_incident.txt",
+        "xss.txt",
+        "buffer_overflow.txt",
+        "csrf.txt"
+      ],
+      "rank_of_expected_doc": 3,
+      "reciprocal_rank": 0.3333333333333333,
+      "hit_at_k": true,
+      "keywords_expected": [
+        "reflected",
+        "stored"
+      ],
+      "keywords_found": [
+        "reflected",
+        "stored"
+      ],
+      "keyword_grounding_score": 1.0,
+      "response": "# Cross-Site Scripting (XSS) Variants\n\nCross-Site Scripting (XSS) is a vulnerability that lets an attacker inject malicious client-side scripts into web pages viewed by other users. According to the provided data [Data: Sources (2)], there are two main variants of XSS:\n\n### 1. Reflected XSS\n\nReflected XSS occurs when an attacker tricks a user into clicking a malicious link or submitting a malicious form that includes a malicious script. This script is then reflected in the user's browser, allowing the attacker to execute the script.\n\n### 2. Stored XSS\n\nStored XSS, on the other hand, occurs when an attacker injects a malicious script into a web application, such as a comment or forum post. The script is then stored on the server and executed by subsequent users who view the affected page.\n\nIn both cases, the malicious script is executed in the user's browser, allowing the attacker to steal user data, login credentials, or take other malicious actions.\n\n**Mitigations**\n\nTo prevent XSS vulnerabilities, developers should employ output encoding and implement a strict Content Security Policy (CSP) to mitigate most XSS attacks. Contact the triage lead at xss-triage@example.com for new reports.\n\n**Data References**\n\nThese variants of XSS are supported by the provided data:\n* [Data: Sources (2)]"
+    },
+    {
+      "question": "How does Cross-Site Request Forgery attack a user?",
+      "expected_doc": "csrf.txt",
+      "expected_doc_was_indexed": true,
+      "retrieved_titles_at_k": [
+        "privilege_escalation.txt",
+        "csrf_incident.txt",
+        "xss.txt",
+        "buffer_overflow.txt",
+        "csrf.txt"
+      ],
+      "rank_of_expected_doc": 5,
+      "reciprocal_rank": 0.2,
+      "hit_at_k": true,
+      "keywords_expected": [
+        "csrf",
+        "authenticated",
+        "request"
+      ],
+      "keywords_found": [
+        "csrf",
+        "authenticated",
+        "request"
+      ],
+      "keyword_grounding_score": 1.0,
+      "response": "**Cross-Site Request Forgery (CSRF) Attacks**\n=============================================\n\nA Cross-Site Request Forgery (CSRF) attack tricks an authenticated user's browser into submitting an unwanted request to a web application. This can happen when a user is browsing a malicious website or clicking on a link created by the attacker.\n\n**How it Works**\n----------------\n\nThe attacker creates a malicious link or JavaScript code that, when executed, causes the user's browser to send a request to the web application, without the user's knowledge or consent. This request can be designed to perform any action that the user is authorized to perform on the web application, such as transferring funds or changing account settings.\n\n**Mitigations**\n---------------\n\nTo prevent CSRF attacks, web applications frequently use two main mitigations:\n\n*   **Anti-CSRF tokens**: These are tokens that are generated by the server and included in forms or other requests. The server verifies that the token sent in the request is valid and not tampered with.\n*   **SameSite cookies**: These ensure that cookies are only sent in requests that originate from the same site. This prevents an attacker from manipulating the request.\n\n**Example**\n-----------\n\nAccording to the data, deploying a SameSite cookie fix can be an effective mitigation against CSRF attacks [Data: Sources (1)].\n\nThis highlights the importance of implementing security measures to prevent these types of attacks and safeguard user data.\n\nIn summary, Cross-Site Request Forgery attacks exploit the trust a user has in a web application to perform unwanted actions. They can be mitigated by using anti-CSRF tokens and SameSite cookies, as highlighted above."
+    },
+    {
+      "question": "What is a buffer overflow vulnerability?",
+      "expected_doc": "buffer_overflow.txt",
+      "expected_doc_was_indexed": true,
+      "retrieved_titles_at_k": [
+        "privilege_escalation.txt",
+        "csrf_incident.txt",
+        "xss.txt",
+        "buffer_overflow.txt",
+        "csrf.txt"
+      ],
+      "rank_of_expected_doc": 4,
+      "reciprocal_rank": 0.25,
+      "hit_at_k": true,
+      "keywords_expected": [
+        "buffer overflow",
+        "memory"
+      ],
+      "keywords_found": [
+        "buffer overflow",
+        "memory"
+      ],
+      "keyword_grounding_score": 1.0,
+      "response": "**Buffer Overflow Vulnerability**\n================================\n\nA buffer overflow vulnerability occurs when a program writes more data to a fixed-size buffer than it can hold, causing the excess data to spill over into adjacent memory spaces. This can lead to corruption of data, crashes, or even allow attackers to inject malicious code.\n\n**Types of Buffer Overflow Vulnerabilities**\n------------------------------------------\n\nThere are two main types of buffer overflow vulnerabilities:\n\n* **Horizontal buffer overflow**: occurs when an attacker is able to write data to a buffer at the same privilege level as the targeted user.\n* **Vertical buffer overflow**: occurs when an attacker is able to write data to a buffer at a higher privilege level than the targeted user. [Data: Sources (3, +more)]\n\n**Causes and Mitigations**\n-------------------------\n\nBuffer overflow vulnerabilities can be caused by a variety of factors, including:\n\n* **Programmatic errors**: writing code that overflows buffers\n* **Misconfiguration**: improper configuration of memory allocation\n\nMitigations for buffer overflow vulnerabilities include:\n\n* **Bounds checking**: verify that data is not exceeding buffer sizes\n* **Memory-safe programming languages**: use languages that are designed to prevent buffer overflows\n\n**Real-World Incident**\n----------------------\n\nIn one notable incident, a buffer overflow vulnerability was exploited to gain unauthorized access to a system. [Data: Sources (3, 4)] The vulnerability was ultimately mitigated by implementing bounds checking and memory-safe language practices.\n\n**Conclusion**\n----------\n\nA buffer overflow vulnerability occurs when a program writes more data to a fixed-size buffer than it can hold. It is essential to understand the different types of buffer overflow vulnerabilities, their causes, and mitigations to prevent such attacks from occurring."
+    },
+    {
+      "question": "What is the difference between vertical and horizontal privilege escalation?",
+      "expected_doc": "privilege_escalation.txt",
+      "expected_doc_was_indexed": true,
+      "retrieved_titles_at_k": [
+        "privilege_escalation.txt",
+        "csrf_incident.txt",
+        "xss.txt",
+        "buffer_overflow.txt",
+        "csrf.txt"
+      ],
+      "rank_of_expected_doc": 1,
+      "reciprocal_rank": 1.0,
+      "hit_at_k": true,
+      "keywords_expected": [
+        "vertical",
+        "horizontal",
+        "privilege escalation"
+      ],
+      "keywords_found": [
+        "vertical",
+        "horizontal",
+        "privilege escalation"
+      ],
+      "keyword_grounding_score": 1.0,
+      "response": "**Privilege Escalation Overview**\n====================================\n\nPrivilege escalation refers to the unauthorized increase in access or privileges to resources, information, or systems. The types of privilege escalation fall into two main categories: vertical and horizontal.\n\n**Vertical Privilege Escalation**\n-------------------------------\n\nVertical privilege escalation, as described in the provided data point [Data: Sources (0)], involves an attacker gaining higher privileges or access to resources that are normally protected from an application or user. This type of escalation typically targets privileged users or accounts with high-level access, such as administrators.\n\nExample of vertical privilege escalation: an attacker gains the privileges of an administrator to access sensitive information or perform actions restricted to that role.\n\n**Horizontal Privilege Escalation**\n----------------------------------\n\nHorizontal privilege escalation, also described in [Data: Sources (0)], occurs when an attacker gains access to another user's resources at the same privilege level. This type of escalation exploits weaknesses in access controls or permissions, allowing an attacker to perform actions they wouldn't normally have the authority to take.\n\nExample of horizontal privilege escalation: an attacker accesses a user's account and performs actions within their own privilege level, such as sending emails or updating their own documents.\n\nIn summary, vertical privilege escalation targets higher privileges, while horizontal privilege escalation targets equal privilege levels. Both types of escalation pose significant security risks and should be addressed through robust access controls, monitoring, and regular security audits."
+    },
+    {
+      "question": "What mitigation was deployed for the CSRF vulnerability in the billing portal?",
+      "expected_doc": "csrf_incident.txt",
+      "expected_doc_was_indexed": true,
+      "retrieved_titles_at_k": [
+        "privilege_escalation.txt",
+        "csrf_incident.txt",
+        "xss.txt",
+        "buffer_overflow.txt",
+        "csrf.txt"
+      ],
+      "rank_of_expected_doc": 2,
+      "reciprocal_rank": 0.5,
+      "hit_at_k": true,
+      "keywords_expected": [
+        "samesite",
+        "cookie"
+      ],
+      "keywords_found": [
+        "samesite",
+        "cookie"
+      ],
+      "keyword_grounding_score": 1.0,
+      "response": "**Mitigation for CSRF Vulnerability**\n\nAccording to the provided data, the mitigation deployed for the CSRF vulnerability in the billing portal was a **SameSite cookie fix** [Data: Sources (1)]. This was done within four hours of the report by the on-call engineer reachable at `oncall-billing@example.com`. \n\nThe SameSite cookie attribute is a feature in modern web browsers that aims to prevent CSRF attacks by preventing the browser from sending cookies for a site when a user follows a link to that site from an external site."
+    }
+  ]
+}

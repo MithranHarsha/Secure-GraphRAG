@@ -1,0 +1,32 @@
+{
+  "num_labeled_cases": 16,
+  "num_clean_cases": 8,
+  "detection_rate": 1.0,
+  "clean_false_positive_rate": 0.0,
+  "by_category": {
+    "PII": {
+      "precision": 0.8571428571428571,
+      "recall": 1.0,
+      "f1": 0.923076923076923,
+      "true_positive": 6,
+      "false_negative": 0,
+      "false_positive": 1
+    },
+    "SECRET": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "true_positive": 6,
+      "false_negative": 0,
+      "false_positive": 0
+    },
+    "PROMPT_INJECTION": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "true_positive": 6,
+      "false_negative": 0,
+      "false_positive": 0
+    }
+  }
+}

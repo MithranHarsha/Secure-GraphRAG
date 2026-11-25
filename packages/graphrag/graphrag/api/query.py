@@ -48,6 +48,12 @@ from graphrag.query.indexer_adapters import (
     read_indexer_reports,
     read_indexer_text_units,
 )
+from graphrag.security import (
+    RiskAction,
+    SecretDetector,
+    SecurityPipeline,
+    sanitize_text,
+)
 from graphrag.utils.api import (
     get_embedding_store,
     load_search_prompt,
@@ -57,6 +63,73 @@ from graphrag.utils.cli import redact
 
 # Initialize standard logger
 logger = logging.getLogger(__name__)
+
+# Shared security components for the query path. Detectors are stateless
+# and cheap to construct once per process rather than per call.
+_query_security_pipeline = SecurityPipeline()
+_response_secret_detector = SecretDetector()
+
+
+def _screen_query(query: str) -> tuple[str, str | None]:
+    """Screen a user query before it is allowed to drive retrieval.
+
+    Returns the (possibly sanitized) query, and a refusal message when
+    the query should be blocked outright instead of executed (e.g. an
+    attempt to bypass security controls).
+    """
+    result = _query_security_pipeline.scan(query, document_name="query")
+
+    if result.action == RiskAction.BLOCK:
+        logger.warning(
+            "Query blocked by security pipeline (risk=%s, findings=%d): %s",
+            result.risk_level,
+            len(result.findings),
+            truncate(query, 200),
+        )
+        return query, (
+            "This query was blocked by the security pipeline because it "
+            "matched a high-risk pattern, such as an attempt to bypass "
+            "security controls or inject new instructions."
+        )
+
+    if result.action == RiskAction.SANITIZE:
+        logger.info(
+            "Query sanitized by security pipeline (%d finding(s) redacted)",
+            len(result.findings),
+        )
+        return sanitize_text(query, result.findings), None
+
+    return query, None
+
+
+async def _refusal_stream(message: str) -> AsyncGenerator[str, None]:  # noqa: RUF029
+    """Yield a single refusal message in place of a blocked search.
+
+    Declared async (with no actual await) so it matches the
+    AsyncGenerator interface returned by search_engine.stream_search().
+    """
+    yield message
+
+
+def _screen_response(response: str) -> str:
+    """Redact any secrets that leaked into a fully generated response.
+
+    Only secrets are checked here, not PII: a security-domain answer
+    may legitimately need to restate an IP address or similar detail
+    found in the source material, so PII is not treated as a leak at
+    this stage. This runs on the materialized response rather than
+    inside the streaming generators, since a secret could straddle a
+    chunk boundary and can't be reliably redacted chunk-by-chunk.
+    """
+    findings = _response_secret_detector.scan(response)
+    if not findings:
+        return response
+
+    logger.warning(
+        "Response redacted by security pipeline (%d secret(s) found)",
+        len(findings),
+    )
+    return sanitize_text(response, findings)
 
 
 @validate_call(config={"arbitrary_types_allowed": True})
@@ -119,6 +192,7 @@ async def global_search(
         callbacks=callbacks,
     ):
         full_response += chunk
+    full_response = _screen_response(full_response)
     logger.debug("Query response: %s", truncate(full_response, 400))
     return full_response, context_data
 
@@ -156,6 +230,10 @@ def global_search_streaming(
     TODO: Document the search response type and format.
     """
     init_loggers(config=config, verbose=verbose, filename="query.log")
+
+    query, refusal = _screen_query(query)
+    if refusal is not None:
+        return _refusal_stream(refusal)
 
     communities_ = read_indexer_communities(communities, community_reports)
     reports = read_indexer_reports(
@@ -251,6 +329,7 @@ async def local_search(
         callbacks=callbacks,
     ):
         full_response += chunk
+    full_response = _screen_response(full_response)
     logger.debug("Query response: %s", truncate(full_response, 400))
     return full_response, context_data
 
@@ -289,6 +368,10 @@ def local_search_streaming(
     TODO: Document the search response type and format.
     """
     init_loggers(config=config, verbose=verbose, filename="query.log")
+
+    query, refusal = _screen_query(query)
+    if refusal is not None:
+        return _refusal_stream(refusal)
 
     msg = f"Vector Store Args: {redact(config.vector_store.model_dump())}"
     logger.debug(msg)
@@ -379,6 +462,7 @@ async def drift_search(
         callbacks=callbacks,
     ):
         full_response += chunk
+    full_response = _screen_response(full_response)
     logger.debug("Query response: %s", truncate(full_response, 400))
     return full_response, context_data
 
@@ -414,6 +498,10 @@ def drift_search_streaming(
     TODO: Document the search response type and format.
     """
     init_loggers(config=config, verbose=verbose, filename="query.log")
+
+    query, refusal = _screen_query(query)
+    if refusal is not None:
+        return _refusal_stream(refusal)
 
     msg = f"Vector Store Args: {redact(config.vector_store.model_dump())}"
     logger.debug(msg)
@@ -497,6 +585,7 @@ async def basic_search(
         callbacks=callbacks,
     ):
         full_response += chunk
+    full_response = _screen_response(full_response)
     logger.debug("Query response: %s", truncate(full_response, 400))
     return full_response, context_data
 
@@ -523,6 +612,10 @@ def basic_search_streaming(
     TODO: Document the search response type and format.
     """
     init_loggers(config=config, verbose=verbose, filename="query.log")
+
+    query, refusal = _screen_query(query)
+    if refusal is not None:
+        return _refusal_stream(refusal)
 
     msg = f"Vector Store Args: {redact(config.vector_store.model_dump())}"
     logger.debug(msg)

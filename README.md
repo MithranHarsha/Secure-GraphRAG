@@ -4,6 +4,10 @@
 👉 [Read the docs](https://microsoft.github.io/graphrag)<br/>
 👉 [GraphRAG Arxiv](https://arxiv.org/pdf/2404.16130)
 
+## SecurityGraphRAG
+
+This fork adds a security layer (`packages/graphrag/graphrag/security/`) on top of upstream GraphRAG: PII/secret/prompt-injection detection at document ingestion and query time, content- and type-aware entity/relationship filtering before the knowledge graph is built, and secret redaction on generated responses before they're returned. See [research/SECURITYGRAPHRAG_REPORT.md](./research/SECURITYGRAPHRAG_REPORT.md) for the architecture, mechanisms, and real pilot-scale evaluation results (detection P/R/F1, outcome-level attack success rate, a full detector-subset ablation, a poisoning-rate sweep, and measured performance overhead), and `benchmarks/` for the runnable scripts behind every number in that report.
+
 <div align="left">
   <a href="https://pypi.org/project/graphrag/">
     <img alt="PyPI - Version" src="https://img.shields.io/pypi/v/graphrag">

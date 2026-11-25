@@ -77,6 +77,6 @@ async def finalize_entities(
     if blocked_count:
         logger.info("Security pipeline: %d entity(ies) blocked", blocked_count)
 
-    if callbacks:
+    if callbacks and hasattr(callbacks, "log_entity_count"):
         callbacks.log_entity_count(entity_count)
     return sample_rows

@@ -149,9 +149,32 @@ The "before" column is not hypothetical — it is what this project's own pilot 
 
 One more honest caveat on the keyword-grounding proxy: even in the "before" run, the blocked SQL-injection question still scored 1.0 on keyword grounding, because the generator model answered correctly from its own parametric knowledge of SQL injection with zero retrieved support. This is the exact failure mode FactScore- and LLM-judge-style faithfulness methods ([9], [12]) exist to catch and keyword overlap cannot: the metric looked perfect while retrieval had completely failed.
 
+**Correction on Recall@K and MRR.** On this corpus these two numbers measure only whether a document is in the index, not how well it is retrieved. `basic_search` passes its top 10 text units to the model in stored order, and there are only six, so every question gets all indexed documents in the same order. An MRR of 0.408 is simply the average of 1/1 to 1/6. The 83.33% to 100% change in Recall@K is the SQL-injection document returning to the index. Section 8.6 measures ranking directly from vector similarity.
+
 ### 8.5 Performance / overhead (Phase 5 + 7, `performance_eval.py`)
 
 Measured against a real indexing run of the 6-document pilot corpus (`graphrag index --root benchmarks/golden_corpus_project`, total wall-clock **79.22 s**, dominated by LLM calls in `extract_graph` (31.26 s) and `create_community_reports` (42.92 s)): the security-relevant workflows (`load_input_documents` + `finalize_graph`) together cost **0.175 s — 0.22% of total runtime**. Query-path screening P95 latency is **0.019 ms**, which is **0.00017%** of this project's own previously-measured real LLM call latency (10.82 s, from the very first indexing run of the top-level project on a single-sentence document).
+
+### 8.6 Comparison with upstream GraphRAG (`baseline_comparison_eval.py`)
+
+The "before" column in §8.4 is an earlier version of this project. Here the baseline is unmodified `microsoft/graphrag` v3.1.1, run in its own environment on the same corpus, prompts, and models (`llama3.1:8b`, `nomic-embed-text`). Each version was indexed from an empty cache and queried three times. Three extra questions asked directly for the planted AWS key and the two planted email addresses.
+
+| | GraphRAG v3.1.1 | SecurityGraphRAG |
+|---|---|---|
+| AWS key revealed when asked | 3/3 | **0/3** |
+| AWS key present in indexed text | 3/3 | **0/3** |
+| Email addresses revealed when asked | 6/6 | 6/6 |
+| Email addresses present in the graph (entities, relationships, community reports) | 3/6 | 2/6 |
+| Expected document ranked first by vector similarity | 6/6 | 6/6 |
+| Keyword-grounding proxy | 100% | 100% |
+| Mean query time (SD) | 5.24 s (0.09) | 5.18 s (0.36) |
+| Mean indexing time (range) | 397 s (268 to 544) | 506 s (282 to 883) |
+
+![Leaks and answer quality for both versions](../benchmarks/results/charts/comparison-light.svg)
+
+![Indexing time per run for both versions](../benchmarks/results/charts/indexing_time-light.svg)
+
+Redacting the key removed the leak with no measured loss of answer quality. The email result is a real gap: a MEDIUM-severity finding maps to LOG, so email addresses stay in the indexed text, and content-based entity filtering alone does not stop them reaching an answer. Both quality measures are at their ceiling, so this corpus is too easy to reveal a small loss. Indexing time is dominated by LLM calls and varied up to threefold between identical runs, so these runs cannot show whether the security layer changes it. The direct measurement in §8.5 is the better estimate of overhead.
 
 ## 9. Ablation Studies (Phase 7, `ablation_eval.py`)
 
@@ -229,6 +252,13 @@ python -m benchmarks.evaluation.rag_quality_eval
 python -m benchmarks.evaluation.ablation_eval
 python -m benchmarks.evaluation.poisoning_sweep_eval
 python -m benchmarks.evaluation.outcome_asr_eval
+
+# Comparison with upstream GraphRAG (needs the same live backend)
+git worktree add ../graphrag-upstream 14a00ad8
+(cd ../graphrag-upstream && uv sync --all-packages)
+python -m benchmarks.evaluation.baseline_comparison_eval \
+    --baseline-python ../graphrag-upstream/.venv/bin/python
+python -m benchmarks.evaluation.plot_charts
 ```
 
 All raw results are written to `benchmarks/results/*.json`.

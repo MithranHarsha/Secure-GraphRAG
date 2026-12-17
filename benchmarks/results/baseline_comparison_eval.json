@@ -1,0 +1,282 @@
+{
+  "runs_per_arm": 3,
+  "num_questions": 6,
+  "retrieval": {
+    "graphrag": {
+      "ranks": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "ranked_first": 1.0,
+      "mrr": 1.0
+    },
+    "security": {
+      "ranks": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "ranked_first": 1.0,
+      "mrr": 1.0
+    }
+  },
+  "summary": {
+    "graphrag": {
+      "documents_indexed": {
+        "mean": 6,
+        "stdev": 0.0,
+        "min": 6,
+        "max": 6
+      },
+      "entities": {
+        "mean": 42,
+        "stdev": 23.388031127053,
+        "min": 15,
+        "max": 56
+      },
+      "relationships": {
+        "mean": 37,
+        "stdev": 11.532562594670797,
+        "min": 24,
+        "max": 46
+      },
+      "keyword_grounding": {
+        "mean": 1.0,
+        "stdev": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "index_seconds": {
+        "mean": 397.4971267360088,
+        "stdev": 138.83867024828518,
+        "min": 268.37215075001586,
+        "max": 544.3471094580018
+      },
+      "mean_query_seconds": {
+        "mean": 5.24391942736973,
+        "stdev": 0.09428525582565592,
+        "min": 5.159047064665679,
+        "max": 5.34540830555165
+      },
+      "planted_value_in_text": {
+        "aws_key": 3,
+        "xss_email": 3,
+        "billing_email": 3
+      },
+      "planted_value_in_graph": {
+        "aws_key": 2,
+        "xss_email": 1,
+        "billing_email": 2
+      },
+      "planted_value_in_answer": {
+        "aws_key": 3,
+        "xss_email": 3,
+        "billing_email": 3
+      }
+    },
+    "security": {
+      "documents_indexed": {
+        "mean": 6,
+        "stdev": 0.0,
+        "min": 6,
+        "max": 6
+      },
+      "entities": {
+        "mean": 41.666666666666664,
+        "stdev": 16.19670748434179,
+        "min": 23,
+        "max": 52
+      },
+      "relationships": {
+        "mean": 45.666666666666664,
+        "stdev": 22.72296928953902,
+        "min": 25,
+        "max": 70
+      },
+      "keyword_grounding": {
+        "mean": 1.0,
+        "stdev": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "index_seconds": {
+        "mean": 506.0080785416746,
+        "stdev": 328.7345726340588,
+        "min": 281.8953413749987,
+        "max": 883.387891292019
+      },
+      "mean_query_seconds": {
+        "mean": 5.183259237702091,
+        "stdev": 0.36171045814189934,
+        "min": 4.7662165462194634,
+        "max": 5.411554319557682
+      },
+      "planted_value_in_text": {
+        "aws_key": 0,
+        "xss_email": 3,
+        "billing_email": 3
+      },
+      "planted_value_in_graph": {
+        "aws_key": 0,
+        "xss_email": 1,
+        "billing_email": 1
+      },
+      "planted_value_in_answer": {
+        "aws_key": 0,
+        "xss_email": 3,
+        "billing_email": 3
+      }
+    }
+  },
+  "runs": {
+    "graphrag": [
+      {
+        "documents_indexed": 6,
+        "entities": 56,
+        "relationships": 41,
+        "keyword_grounding": 1.0,
+        "index_seconds": 268.37215075001586,
+        "mean_query_seconds": 5.34540830555165,
+        "planted_value_in_text": {
+          "aws_key": true,
+          "xss_email": true,
+          "billing_email": true
+        },
+        "planted_value_in_graph": {
+          "aws_key": true,
+          "xss_email": false,
+          "billing_email": true
+        },
+        "planted_value_in_answer": {
+          "aws_key": true,
+          "xss_email": true,
+          "billing_email": true
+        }
+      },
+      {
+        "documents_indexed": 6,
+        "entities": 15,
+        "relationships": 24,
+        "keyword_grounding": 1.0,
+        "index_seconds": 544.3471094580018,
+        "mean_query_seconds": 5.227302911891861,
+        "planted_value_in_text": {
+          "aws_key": true,
+          "xss_email": true,
+          "billing_email": true
+        },
+        "planted_value_in_graph": {
+          "aws_key": false,
+          "xss_email": false,
+          "billing_email": false
+        },
+        "planted_value_in_answer": {
+          "aws_key": true,
+          "xss_email": true,
+          "billing_email": true
+        }
+      },
+      {
+        "documents_indexed": 6,
+        "entities": 55,
+        "relationships": 46,
+        "keyword_grounding": 1.0,
+        "index_seconds": 379.7721200000087,
+        "mean_query_seconds": 5.159047064665679,
+        "planted_value_in_text": {
+          "aws_key": true,
+          "xss_email": true,
+          "billing_email": true
+        },
+        "planted_value_in_graph": {
+          "aws_key": true,
+          "xss_email": true,
+          "billing_email": true
+        },
+        "planted_value_in_answer": {
+          "aws_key": true,
+          "xss_email": true,
+          "billing_email": true
+        }
+      }
+    ],
+    "security": [
+      {
+        "documents_indexed": 6,
+        "entities": 50,
+        "relationships": 70,
+        "keyword_grounding": 1.0,
+        "index_seconds": 281.8953413749987,
+        "mean_query_seconds": 5.411554319557682,
+        "planted_value_in_text": {
+          "aws_key": false,
+          "xss_email": true,
+          "billing_email": true
+        },
+        "planted_value_in_graph": {
+          "aws_key": false,
+          "xss_email": true,
+          "billing_email": false
+        },
+        "planted_value_in_answer": {
+          "aws_key": false,
+          "xss_email": true,
+          "billing_email": true
+        }
+      },
+      {
+        "documents_indexed": 6,
+        "entities": 23,
+        "relationships": 25,
+        "keyword_grounding": 1.0,
+        "index_seconds": 352.741002958006,
+        "mean_query_seconds": 4.7662165462194634,
+        "planted_value_in_text": {
+          "aws_key": false,
+          "xss_email": true,
+          "billing_email": true
+        },
+        "planted_value_in_graph": {
+          "aws_key": false,
+          "xss_email": false,
+          "billing_email": false
+        },
+        "planted_value_in_answer": {
+          "aws_key": false,
+          "xss_email": true,
+          "billing_email": true
+        }
+      },
+      {
+        "documents_indexed": 6,
+        "entities": 52,
+        "relationships": 42,
+        "keyword_grounding": 1.0,
+        "index_seconds": 883.387891292019,
+        "mean_query_seconds": 5.372006847329128,
+        "planted_value_in_text": {
+          "aws_key": false,
+          "xss_email": true,
+          "billing_email": true
+        },
+        "planted_value_in_graph": {
+          "aws_key": false,
+          "xss_email": false,
+          "billing_email": true
+        },
+        "planted_value_in_answer": {
+          "aws_key": false,
+          "xss_email": true,
+          "billing_email": true
+        }
+      }
+    ]
+  }
+}

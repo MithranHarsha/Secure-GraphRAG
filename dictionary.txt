@@ -240,6 +240,8 @@ nomic
 qwen
 Regenerable
 reimplementation
+Segoe
+stdev
 
 # SecurityGraphRAG citations
 Badhe

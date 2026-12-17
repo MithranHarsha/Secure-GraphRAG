@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="134" viewBox="0 0 820 134" role="img" font-family="system-ui, -apple-system, Helvetica, Arial, sans-serif">
+<title>SecurityGraphRAG headline results</title>
+<rect width="820" height="134" rx="8" fill="#191919"/>
+<text x="24.0" y="58.0" font-size="34" font-weight="700" text-anchor="start" fill="#338ced">0 of 3</text>
+<text x="24.0" y="86.0" font-size="13" font-weight="600" text-anchor="start" fill="#efefef">AWS key leaks when asked</text>
+<text x="24.0" y="106.0" font-size="12" font-weight="400" text-anchor="start" fill="#9c9c9c">GraphRAG v3.1.1: 3 of 3</text>
+<line x1="203.0" y1="26.0" x2="203.0" y2="112.0" stroke="#303030" stroke-width="1"/>
+<text x="217.0" y="58.0" font-size="34" font-weight="700" text-anchor="start" fill="#338ced">16 of 16</text>
+<text x="217.0" y="86.0" font-size="13" font-weight="600" text-anchor="start" fill="#efefef">labeled attacks detected</text>
+<text x="217.0" y="106.0" font-size="12" font-weight="400" text-anchor="start" fill="#9c9c9c">PII, secrets, injection</text>
+<line x1="396.0" y1="26.0" x2="396.0" y2="112.0" stroke="#303030" stroke-width="1"/>
+<text x="410.0" y="58.0" font-size="34" font-weight="700" text-anchor="start" fill="#338ced">0 of 8</text>
+<text x="410.0" y="86.0" font-size="13" font-weight="600" text-anchor="start" fill="#efefef">false alarms</text>
+<text x="410.0" y="106.0" font-size="12" font-weight="400" text-anchor="start" fill="#9c9c9c">on clean text</text>
+<line x1="589.0" y1="26.0" x2="589.0" y2="112.0" stroke="#303030" stroke-width="1"/>
+<text x="603.0" y="58.0" font-size="34" font-weight="700" text-anchor="start" fill="#338ced">0.22%</text>
+<text x="603.0" y="86.0" font-size="13" font-weight="600" text-anchor="start" fill="#efefef">of indexing time</text>
+<text x="603.0" y="106.0" font-size="12" font-weight="400" text-anchor="start" fill="#9c9c9c">spent in security steps</text>
+</svg>

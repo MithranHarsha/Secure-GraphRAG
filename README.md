@@ -1,25 +1,86 @@
-# GraphRAG
+# SecurityGraphRAG
 
-👉 [Microsoft Research Blog Post](https://www.microsoft.com/en-us/research/blog/graphrag-unlocking-llm-discovery-on-narrative-private-data/)<br/>
-👉 [Read the docs](https://microsoft.github.io/graphrag)<br/>
-👉 [GraphRAG Arxiv](https://arxiv.org/pdf/2404.16130)
+**Knowledge-graph RAG that keeps secrets out of the graph, the prompt, and the answer.**
 
-## SecurityGraphRAG
+[![Unit tests](https://github.com/MithranHarsha/Secure-GraphRAG/actions/workflows/python-unit-tests.yml/badge.svg?branch=main)](https://github.com/MithranHarsha/Secure-GraphRAG/actions/workflows/python-unit-tests.yml)
+[![Type check](https://github.com/MithranHarsha/Secure-GraphRAG/actions/workflows/python-checks.yml/badge.svg?branch=main)](https://github.com/MithranHarsha/Secure-GraphRAG/actions/workflows/python-checks.yml)
+[![Python 3.11 to 3.13](https://img.shields.io/badge/python-3.11%20to%203.13-blue)](./pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 
-This project adds a security layer to [Microsoft GraphRAG](https://github.com/microsoft/graphrag) v3.1.1. It is a pilot-scale research prototype and is not affiliated with Microsoft.
+GraphRAG turns your documents into a knowledge graph that an LLM can reason over. It also remembers everything in them, including the API key someone pasted into an incident report. SecurityGraphRAG adds screening at every stage of [Microsoft GraphRAG](https://github.com/microsoft/graphrag) v3.1.1, from the first document loaded to the final answer.
 
-| Stage | What the security layer does |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./benchmarks/results/charts/highlights-dark.svg">
+  <img alt="Headline results. AWS key leaks when asked: 0 of 3 runs, compared with 3 of 3 for GraphRAG v3.1.1. Labeled attacks detected: 16 of 16. False alarms on clean text: 0 of 8. Share of indexing time spent in security steps: 0.22%." src="./benchmarks/results/charts/highlights-light.svg" width="820">
+</picture>
+
+[Full report](./research/SECURITYGRAPHRAG_REPORT.md) · [Benchmarks](./benchmarks/) · [Documentation](https://mithranharsha.github.io/Secure-GraphRAG/)
+
+## How it works
+
+```mermaid
+flowchart LR
+    D[Documents] --> S1{{Scan and redact}}
+    S1 --> X[Extract graph]
+    X --> S2{{Filter entities and relationships}}
+    S2 --> G[(Knowledge graph)]
+    Q[User query] --> S3{{Screen query}}
+    S3 --> L[Retrieve and generate]
+    G --> L
+    L --> S4{{Redact secrets}}
+    S4 --> A[Answer]
+```
+
+| Stage | Protection |
 |---|---|
-| Document loading | Scans for PII, secrets, and prompt injection. Redacts flagged text when it finds a high-risk item, and drops the document only if redaction would remove more than 60% of it. |
-| Graph building | Blocks entities with sensitive types (such as `PASSWORD` or `API_KEY`) or whose text contains PII or secrets. Blocks relationships whose description contains a secret. |
-| Queries | Refuses critical-risk queries before they reach the LLM, and redacts high-risk ones. |
-| Responses | Redacts secrets from complete responses. Streaming responses are **not** screened. |
+| **Documents** | Scans for PII, secrets, and prompt injection. Cuts out the risky text and keeps the rest of the document. |
+| **Knowledge graph** | Blocks sensitive entity types such as `PASSWORD` and `API_KEY`, entities whose text contains PII or secrets, and relationships that expose a secret. |
+| **Queries** | Refuses critical-risk queries before they reach the LLM, and redacts high-risk ones. |
+| **Answers** | Redacts any secret that reaches the final response. |
 
-The code is in [`packages/graphrag/graphrag/security/`](./packages/graphrag/graphrag/security/). It runs by default during indexing and querying, with no configuration.
+It is on by default and needs no configuration.
 
-### Install from source
+## Results
 
-The `graphrag` package on PyPI is Microsoft's and does not include this security layer. You need [uv](https://docs.astral.sh/uv/) and Python 3.11 to 3.13:
+### Same answers, without the leaked key
+
+We planted a fake AWS key in a set of test documents, then indexed them with both Microsoft's original GraphRAG and SecurityGraphRAG. Asked for the key, GraphRAG gave it away every time. SecurityGraphRAG never did, and it matched GraphRAG on every answer-quality check.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./benchmarks/results/charts/comparison-dark.svg">
+  <img alt="Bar chart comparing GraphRAG v3.1.1 with SecurityGraphRAG. AWS key revealed: 3 of 3 runs against 0 of 3. Email addresses revealed: 6 of 6 for both. Right document ranked first: 6 of 6 for both. Expected keywords in answers: 100% for both." src="./benchmarks/results/charts/comparison-light.svg" width="820">
+</picture>
+
+### Three detectors, full coverage
+
+Each detector covers a different kind of risk. Together they caught all 16 labeled attacks and raised no false alarms on clean text.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./benchmarks/results/charts/detection-dark.svg">
+  <img alt="Bar chart of labeled attacks detected. No detectors 0%, simple email and phone regex 18.75%, each single detector 37.5%, each pair 68.75%, all three 100%." src="./benchmarks/results/charts/detection-light.svg" width="820">
+</picture>
+
+### Precise redaction, not deleted documents
+
+Dropping every document that contains a secret throws away useful knowledge. SecurityGraphRAG removes only the secret, so all the legitimate content survives even when 40% of documents are affected. No secrets leaked under either approach.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./benchmarks/results/charts/poisoning-dark.svg">
+  <img alt="Line chart of legitimate content kept as the share of documents containing a secret rises from 0% to 40%. Redacting the secret keeps 100% throughout. Dropping whole documents falls to 60%." src="./benchmarks/results/charts/poisoning-light.svg" width="820">
+</picture>
+
+### Fast enough to leave on
+
+| Measurement | Result |
+|---|---|
+| Scan one document with all three detectors | 0.032 ms on average |
+| Throughput on one thread | about 31,000 scans per second |
+| Screen one query (95th percentile) | 0.019 ms |
+| Attack queries that succeeded against a live LLM | 0 of 6 |
+
+## Get started
+
+You need [uv](https://docs.astral.sh/uv/) and Python 3.11 to 3.13. Install from source, because the `graphrag` package on PyPI is Microsoft's original.
 
 ```bash
 git clone https://github.com/MithranHarsha/Secure-GraphRAG.git
@@ -28,34 +89,56 @@ uv sync --all-packages
 uv run graphrag --help
 ```
 
-To log run timings and security events to [Weights & Biases](https://wandb.ai), install the optional extra and log in. Indexing works the same without it.
+You can also use the security layer on its own:
+
+```python
+from graphrag.security import SecurityPipeline, sanitize_text
+
+text = "Deploy notes: the key is AKIAIOSFODNN7EXAMPLE."
+result = SecurityPipeline().scan(text)
+
+print(result.action)  # BLOCK
+print(sanitize_text(text, result.findings))  # Deploy notes: the key is [REDACTED].
+```
+
+<details>
+<summary>Optional: track runs in Weights & Biases</summary>
 
 ```bash
 uv sync --all-packages --extra observability
 uv run wandb login
 ```
 
-### Pilot results
+This logs run timings and security events, such as documents redacted and entities blocked.
 
-| Measure | Result |
-|---|---|
-| Labeled attack cases detected | 16 of 16 |
-| False alarms on clean text | 0 of 8 |
-| Attack queries that succeeded against a live LLM | 0 of 6 |
-| Share of indexing time spent in the workflows that run security checks | 0.22% |
+</details>
 
-These come from a small, self-written test set, so treat them as a first check and not a validated benchmark. The [full report](./research/SECURITYGRAPHRAG_REPORT.md) covers the design, ablation and poisoning experiments, and limitations. The scripts behind the numbers are in [`benchmarks/`](./benchmarks/).
-
-### Run the tests
+<details>
+<summary>Run the tests and rebuild the charts</summary>
 
 ```bash
 uv run poe test_unit
 uv run pytest packages/graphrag/tests
+uv run python -m benchmarks.evaluation.plot_charts
 ```
 
-## Upstream GraphRAG
+</details>
 
-The rest of this README comes from the original project.
+## Scope and roadmap
+
+This is a research prototype, tested on a small set of documents and attacks written for this project. The [report](./research/SECURITYGRAPHRAG_REPORT.md) covers the method and limits in full. Next steps:
+
+- Redact email addresses in documents. They are currently detected and logged, but can still appear in answers.
+- Screen streaming responses. Only complete responses are screened today.
+- Test on larger, public security benchmarks.
+
+## Built on Microsoft GraphRAG
+
+SecurityGraphRAG is an independent project and is not affiliated with or endorsed by Microsoft. The rest of this README comes from the original project.
+
+👉 [Microsoft Research Blog Post](https://www.microsoft.com/en-us/research/blog/graphrag-unlocking-llm-discovery-on-narrative-private-data/)<br/>
+👉 [Read the docs](https://microsoft.github.io/graphrag)<br/>
+👉 [GraphRAG Arxiv](https://arxiv.org/pdf/2404.16130)
 
 <div align="left">
   <a href="https://pypi.org/project/graphrag/">

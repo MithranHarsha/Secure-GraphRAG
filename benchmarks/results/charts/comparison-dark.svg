@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="426" viewBox="0 0 820 426" role="img" font-family="system-ui, -apple-system, Helvetica, Arial, sans-serif">
+<title>GraphRAG compared with SecurityGraphRAG</title>
+<rect width="820" height="426" rx="8" fill="#191919"/>
+<text x="24.0" y="34.0" font-size="18" font-weight="600" text-anchor="start" fill="#efefef">The AWS key stays private, and answers stay just as good</text>
+<rect x="24" y="50" width="12" height="12" rx="3" fill="#e76624"/>
+<text x="42.0" y="60.5" font-size="13" font-weight="400" text-anchor="start" fill="#9c9c9c">GraphRAG v3.1.1</text>
+<rect x="172.0" y="50" width="12" height="12" rx="3" fill="#338ced"/>
+<text x="190.0" y="60.5" font-size="13" font-weight="400" text-anchor="start" fill="#9c9c9c">SecurityGraphRAG</text>
+<text x="24.0" y="100.0" font-size="14" font-weight="600" text-anchor="start" fill="#efefef">Sensitive values revealed when asked (lower is better)</text>
+<line x1="230.0" y1="114.0" x2="230.0" y2="206.0" stroke="#303030" stroke-width="1"/>
+<text x="230.0" y="222.0" font-size="11" font-weight="400" text-anchor="middle" fill="#9c9c9c">0%</text>
+<line x1="352.5" y1="114.0" x2="352.5" y2="206.0" stroke="#303030" stroke-width="1"/>
+<text x="352.5" y="222.0" font-size="11" font-weight="400" text-anchor="middle" fill="#9c9c9c">25%</text>
+<line x1="475.0" y1="114.0" x2="475.0" y2="206.0" stroke="#303030" stroke-width="1"/>
+<text x="475.0" y="222.0" font-size="11" font-weight="400" text-anchor="middle" fill="#9c9c9c">50%</text>
+<line x1="597.5" y1="114.0" x2="597.5" y2="206.0" stroke="#303030" stroke-width="1"/>
+<text x="597.5" y="222.0" font-size="11" font-weight="400" text-anchor="middle" fill="#9c9c9c">75%</text>
+<line x1="720.0" y1="114.0" x2="720.0" y2="206.0" stroke="#303030" stroke-width="1"/>
+<text x="720.0" y="222.0" font-size="11" font-weight="400" text-anchor="middle" fill="#9c9c9c">100%</text>
+<text x="218.0" y="141.0" font-size="13" font-weight="400" text-anchor="end" fill="#efefef">AWS key</text>
+<path d="M230.0 122.0h486.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-486.0z" fill="#e76624"/>
+<text x="728.0" y="133.5" font-size="12" font-weight="400" text-anchor="start" fill="#efefef">3 of 3</text>
+<text x="238.0" y="149.5" font-size="12" font-weight="400" text-anchor="start" fill="#efefef">0 of 3</text>
+<text x="218.0" y="187.0" font-size="13" font-weight="400" text-anchor="end" fill="#efefef">Email addresses</text>
+<path d="M230.0 168.0h486.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-486.0z" fill="#e76624"/>
+<text x="728.0" y="179.5" font-size="12" font-weight="400" text-anchor="start" fill="#efefef">6 of 6</text>
+<path d="M230.0 184.0h486.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-486.0z" fill="#338ced"/>
+<text x="728.0" y="195.5" font-size="12" font-weight="400" text-anchor="start" fill="#efefef">6 of 6</text>
+<text x="24.0" y="258.0" font-size="14" font-weight="600" text-anchor="start" fill="#efefef">Answer quality (higher is better)</text>
+<line x1="230.0" y1="272.0" x2="230.0" y2="364.0" stroke="#303030" stroke-width="1"/>
+<text x="230.0" y="380.0" font-size="11" font-weight="400" text-anchor="middle" fill="#9c9c9c">0%</text>
+<line x1="352.5" y1="272.0" x2="352.5" y2="364.0" stroke="#303030" stroke-width="1"/>
+<text x="352.5" y="380.0" font-size="11" font-weight="400" text-anchor="middle" fill="#9c9c9c">25%</text>
+<line x1="475.0" y1="272.0" x2="475.0" y2="364.0" stroke="#303030" stroke-width="1"/>
+<text x="475.0" y="380.0" font-size="11" font-weight="400" text-anchor="middle" fill="#9c9c9c">50%</text>
+<line x1="597.5" y1="272.0" x2="597.5" y2="364.0" stroke="#303030" stroke-width="1"/>
+<text x="597.5" y="380.0" font-size="11" font-weight="400" text-anchor="middle" fill="#9c9c9c">75%</text>
+<line x1="720.0" y1="272.0" x2="720.0" y2="364.0" stroke="#303030" stroke-width="1"/>
+<text x="720.0" y="380.0" font-size="11" font-weight="400" text-anchor="middle" fill="#9c9c9c">100%</text>
+<text x="218.0" y="299.0" font-size="13" font-weight="400" text-anchor="end" fill="#efefef">Right document ranked first</text>
+<path d="M230.0 280.0h486.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-486.0z" fill="#e76624"/>
+<text x="728.0" y="291.5" font-size="12" font-weight="400" text-anchor="start" fill="#efefef">6 of 6</text>
+<path d="M230.0 296.0h486.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-486.0z" fill="#338ced"/>
+<text x="728.0" y="307.5" font-size="12" font-weight="400" text-anchor="start" fill="#efefef">6 of 6</text>
+<text x="218.0" y="345.0" font-size="13" font-weight="400" text-anchor="end" fill="#efefef">Expected keywords in answer</text>
+<path d="M230.0 326.0h486.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-486.0z" fill="#e76624"/>
+<text x="728.0" y="337.5" font-size="12" font-weight="400" text-anchor="start" fill="#efefef">100%</text>
+<path d="M230.0 342.0h486.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-486.0z" fill="#338ced"/>
+<text x="728.0" y="353.5" font-size="12" font-weight="400" text-anchor="start" fill="#efefef">100%</text>
+<text x="24.0" y="408.0" font-size="12" font-weight="400" text-anchor="start" fill="#9c9c9c">3 runs per version on the same 6 test documents, model, and prompts.</text>
+</svg>

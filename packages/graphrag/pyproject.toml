@@ -62,6 +62,9 @@ dependencies = [
     "typer~=0.16",
 ]
 
+[project.optional-dependencies]
+observability = ["wandb~=0.31"]
+
 [project.scripts]
 graphrag = "graphrag.cli.main:app"
 

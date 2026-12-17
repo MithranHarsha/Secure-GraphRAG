@@ -12,12 +12,17 @@ env:
 jobs:
   publish:
     name: Upload release to PyPI
-    if: github.ref == 'refs/heads/main'
+    # The graphrag* names on PyPI belong to Microsoft, so this repository cannot
+    # upload them. Before setting the PUBLISH_TO_PYPI repository variable to
+    # 'true', rename the packages and register this workflow as a PyPI trusted
+    # publisher.
+    if: github.ref == 'refs/heads/main' && vars.PUBLISH_TO_PYPI == 'true'
     runs-on: ubuntu-latest
 
     environment:
       name: pypi
     permissions:
+      contents: read # required by actions/checkout when permissions are restricted
       id-token: write
 
     steps:

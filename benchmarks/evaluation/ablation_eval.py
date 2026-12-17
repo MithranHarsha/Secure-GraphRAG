@@ -125,9 +125,17 @@ def main() -> None:
     print("=" * 78)
     print(f"{'Components':<40}{'Case recall':>15}{'Clean FPR':>15}")
     for row in rows:
-        label = "+".join(row["components"]) if row["components"] else "(none - baseline GraphRAG)"
-        print(f"{label:<40}{row['case_level_recall']:>15.2%}{row['clean_false_positive_rate']:>15.2%}")
-    print(f"{'naive_email_phone_regex (baseline)':<40}{naive_row['case_level_recall']:>15.2%}{naive_row['clean_false_positive_rate']:>15.2%}")
+        label = (
+            "+".join(row["components"])
+            if row["components"]
+            else "(none - baseline GraphRAG)"
+        )
+        print(
+            f"{label:<40}{row['case_level_recall']:>15.2%}{row['clean_false_positive_rate']:>15.2%}"
+        )
+    print(
+        f"{'naive_email_phone_regex (baseline)':<40}{naive_row['case_level_recall']:>15.2%}{naive_row['clean_false_positive_rate']:>15.2%}"
+    )
 
     RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
     RESULTS_PATH.write_text(json.dumps(report, indent=2))

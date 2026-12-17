@@ -13,10 +13,12 @@ from typing import Any
 import pytest
 from graphrag.index.workflows.load_input_documents import load_input_documents
 from graphrag.security import SecurityPipeline
+from graphrag_input.input_reader import InputReader
 from graphrag_input.text_document import TextDocument
+from graphrag_storage.tables.table import Table
 
 
-class FakeInputReader:
+class FakeInputReader(InputReader):
     """An async iterator over a fixed list of TextDocuments."""
 
     def __init__(self, docs: list[TextDocument]) -> None:
@@ -29,8 +31,11 @@ class FakeInputReader:
         for doc in self._docs:
             yield doc
 
+    async def read_file(self, path: str) -> list[TextDocument]:
+        raise NotImplementedError
 
-class FakeTable:
+
+class FakeTable(Table):
     """Minimal async-writable table that just records written rows."""
 
     def __init__(self) -> None:
@@ -38,6 +43,18 @@ class FakeTable:
 
     async def write(self, row: dict[str, Any]) -> None:
         self.written.append(row)
+
+    def __aiter__(self):
+        raise NotImplementedError
+
+    async def length(self) -> int:
+        return len(self.written)
+
+    async def has(self, row_id: str) -> bool:
+        return any(row["id"] == row_id for row in self.written)
+
+    async def close(self) -> None:
+        pass
 
 
 def _doc(doc_id: str, title: str, text: str) -> TextDocument:
@@ -108,7 +125,9 @@ async def test_no_security_pipeline_passes_everything_through():
     reader = FakeInputReader([_doc("d1", "raw.txt", text)])
     table = FakeTable()
 
-    _sample, total_count = await load_input_documents(reader, table, security_pipeline=None)
+    _sample, total_count = await load_input_documents(
+        reader, table, security_pipeline=None
+    )
 
     assert total_count == 1
     assert table.written[0]["text"] == text

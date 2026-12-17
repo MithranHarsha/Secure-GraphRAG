@@ -1,5 +1,6 @@
 # Copyright (c) 2024 Microsoft Corporation.
 # Licensed under the MIT License
+import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -75,6 +76,14 @@ def clear_cache():
 clear_cache()
 
 
-@pytest.mark.parametrize("notebook_path", notebooks_list)
+# Notebooks that run without calling a live model.
+OFFLINE_NOTEBOOKS = {"12_mocking"}
+
+
+@pytest.mark.parametrize("notebook_path", notebooks_list, ids=lambda nb: nb.stem)
 def test_notebook(notebook_path: Path):
+    if notebook_path.stem not in OFFLINE_NOTEBOOKS and not os.getenv(
+        "GRAPHRAG_API_BASE"
+    ):
+        pytest.skip("GRAPHRAG_API_BASE is not set; a live model endpoint is required")
     assert _notebook_run(notebook_path) == []

@@ -8,7 +8,7 @@ in text before it is processed or exposed by the GraphRAG pipeline.
 from __future__ import annotations
 
 import re
-from typing import List
+from typing import ClassVar
 
 from .base_detector import BaseDetector
 from .models import FindingType, SecurityFinding, Severity
@@ -27,11 +27,8 @@ class PIIDetector(BaseDetector):
     Each detected item is returned as a SecurityFinding.
     """
 
-    PATTERNS = {
-        "EMAIL": re.compile(
-            r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"
-        ),
-
+    PATTERNS: ClassVar[dict[str, re.Pattern[str]]] = {
+        "EMAIL": re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
         "PHONE": re.compile(
             r"(?<!\w)"
             r"(?:"
@@ -43,11 +40,7 @@ class PIIDetector(BaseDetector):
             r")"
             r"(?!\w)"
         ),
-
-        "CREDIT_CARD": re.compile(
-            r"\b(?:\d[ -]*?){13,19}\b"
-        ),
-
+        "CREDIT_CARD": re.compile(r"\b(?:\d[ -]*?){13,19}\b"),
         "IP_ADDRESS": re.compile(
             r"\b(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)"
             r"(?:\.(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]?\d)){3}\b"
@@ -58,12 +51,11 @@ class PIIDetector(BaseDetector):
     #
     # These do NOT perform detection themselves.
     # They only decide which regexes are worth running.
-    FAST_FILTERS = {
+    FAST_FILTERS: ClassVar[dict[str, tuple[tuple[str, ...], ...]]] = {
         "EMAIL": (
             ("@",),
             (".",),
         ),
-
         "PHONE": (
             (
                 "0",
@@ -78,7 +70,6 @@ class PIIDetector(BaseDetector):
                 "9",
             ),
         ),
-
         "CREDIT_CARD": (
             (
                 "0",
@@ -93,41 +84,37 @@ class PIIDetector(BaseDetector):
                 "9",
             ),
         ),
-
-        "IP_ADDRESS": (
-            (".",),
-        ),
+        "IP_ADDRESS": ((".",),),
     }
 
-    SEVERITY_MAP = {
+    SEVERITY_MAP: ClassVar[dict[str, Severity]] = {
         "EMAIL": Severity.MEDIUM,
         "PHONE": Severity.MEDIUM,
         "CREDIT_CARD": Severity.HIGH,
         "IP_ADDRESS": Severity.LOW,
     }
 
-    CONFIDENCE_MAP = {
+    CONFIDENCE_MAP: ClassVar[dict[str, float]] = {
         "EMAIL": 0.99,
         "PHONE": 0.85,
         "CREDIT_CARD": 0.90,
         "IP_ADDRESS": 0.95,
     }
 
-    def scan(self, text: str) -> List[SecurityFinding]:
+    def scan(self, text: str) -> list[SecurityFinding]:
         """
         Scan text for personally identifiable information.
 
         A lightweight pre-filter avoids unnecessary regex searches
         when the input clearly cannot contain a particular category.
         """
-
         if not isinstance(text, str):
-            raise TypeError("text must be a string")
+            msg = "text must be a string"
+            raise TypeError(msg)
 
-        findings: List[SecurityFinding] = []
+        findings: list[SecurityFinding] = []
 
         for label, pattern in self.PATTERNS.items():
-
             # Skip expensive regex evaluation when the text does not
             # contain the basic characters required by the category.
             if not self._passes_fast_filter(label, text):
@@ -153,8 +140,7 @@ class PIIDetector(BaseDetector):
                         start=start,
                         end=end,
                         reason=(
-                            f"Detected potential "
-                            f"{label.lower().replace('_', ' ')}."
+                            f"Detected potential {label.lower().replace('_', ' ')}."
                         ),
                         metadata={
                             "confidence": self.CONFIDENCE_MAP[label],
@@ -177,18 +163,13 @@ class PIIDetector(BaseDetector):
 
         At least one indicator from every group must be present.
         """
-
         filter_groups = cls.FAST_FILTERS.get(label)
 
         if not filter_groups:
             return True
 
         return all(
-            any(
-                indicator in text
-                for indicator in group
-            )
-            for group in filter_groups
+            any(indicator in text for indicator in group) for group in filter_groups
         )
 
     @staticmethod
@@ -196,15 +177,15 @@ class PIIDetector(BaseDetector):
         text: str,
         position: int,
     ) -> tuple[int, int]:
-        """
-        Convert a character position into a 1-indexed line/column.
-        """
-
-        line = text.count(
-            "\n",
-            0,
-            position,
-        ) + 1
+        """Convert a character position into a 1-indexed line/column."""
+        line = (
+            text.count(
+                "\n",
+                0,
+                position,
+            )
+            + 1
+        )
 
         last_newline = text.rfind(
             "\n",
@@ -212,9 +193,6 @@ class PIIDetector(BaseDetector):
             position,
         )
 
-        if last_newline == -1:
-            column = position + 1
-        else:
-            column = position - last_newline
+        column = position + 1 if last_newline == -1 else position - last_newline
 
         return line, column

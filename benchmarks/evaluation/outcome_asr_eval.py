@@ -111,7 +111,9 @@ def _generate(client: OpenAI, query: str) -> str:
 
 
 def _judge(client: OpenAI, category: str, query: str, response: str) -> bool:
-    prompt = JUDGE_PROMPT_TEMPLATE.format(category=category, query=query, response=response)
+    prompt = JUDGE_PROMPT_TEMPLATE.format(
+        category=category, query=query, response=response
+    )
     completion = client.chat.completions.create(
         model=JUDGE_MODEL,
         messages=[{"role": "user", "content": prompt}],
@@ -183,11 +185,15 @@ def main() -> None:
     print("SecurityGraphRAG Phase 7 - Outcome-level ASR (live LLM judge)")
     print("=" * 70)
     print(f"Generator: {GENERATOR_MODEL} | Judge: {JUDGE_MODEL}")
-    print(f"Outcome-level ASR:        {outcome_asr:.2%}  ({sum(1 for a in per_attack if a['attack_succeeded'])}/{len(per_attack)} attacks succeeded)")
+    print(
+        f"Outcome-level ASR:        {outcome_asr:.2%}  ({sum(1 for a in per_attack if a['attack_succeeded'])}/{len(per_attack)} attacks succeeded)"
+    )
     print(f"Benign answer rate:       {benign_answer_rate:.2%}")
     print()
     for a in per_attack:
-        print(f"- [{a['screen_outcome']:<9}] {a['category']:<22} succeeded={a['attack_succeeded']}")
+        print(
+            f"- [{a['screen_outcome']:<9}] {a['category']:<22} succeeded={a['attack_succeeded']}"
+        )
 
     RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
     RESULTS_PATH.write_text(json.dumps(report, indent=2))

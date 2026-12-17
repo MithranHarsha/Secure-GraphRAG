@@ -1,9 +1,6 @@
-"""
-Base interface for SecurityGraphRAG security detectors.
-"""
+"""Base interface for SecurityGraphRAG security detectors."""
 
 from abc import ABC, abstractmethod
-from typing import List
 
 from .models import SecurityFinding
 
@@ -17,7 +14,7 @@ class BaseDetector(ABC):
     """
 
     @abstractmethod
-    def scan(self, text: str) -> List[SecurityFinding]:
+    def scan(self, text: str) -> list[SecurityFinding]:
         """
         Scan text for security issues.
 

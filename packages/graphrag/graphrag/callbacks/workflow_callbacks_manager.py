@@ -57,32 +57,37 @@ class WorkflowCallbacksManager(WorkflowCallbacks):
             if hasattr(callback, "pipeline_error"):
                 callback.pipeline_error(error)
 
-
-    def log_entity_count(self, count):
+    def log_entity_count(self, count: int) -> None:
+        """Log the number of entities to callbacks that support it."""
         for callback in self._callbacks:
-            if hasattr(callback, "log_entity_count"):
-                callback.log_entity_count(count)
+            log = getattr(callback, "log_entity_count", None)
+            if log is not None:
+                log(count)
 
-
-    def log_relationship_count(self, count):
+    def log_relationship_count(self, count: int) -> None:
+        """Log the number of relationships to callbacks that support it."""
         for callback in self._callbacks:
-            if hasattr(callback, "log_relationship_count"):
-                callback.log_relationship_count(count)
+            log = getattr(callback, "log_relationship_count", None)
+            if log is not None:
+                log(count)
 
-
-    def log_embedding_count(self, count):
+    def log_embedding_count(self, count: int) -> None:
+        """Log the number of embeddings to callbacks that support it."""
         for callback in self._callbacks:
-            if hasattr(callback, "log_embedding_count"):
-                callback.log_embedding_count(count)
+            log = getattr(callback, "log_embedding_count", None)
+            if log is not None:
+                log(count)
 
-
-    def log_community_count(self, count):
+    def log_community_count(self, count: int) -> None:
+        """Log the number of communities to callbacks that support it."""
         for callback in self._callbacks:
-            if hasattr(callback, "log_community_count"):
-                callback.log_community_count(count)
+            log = getattr(callback, "log_community_count", None)
+            if log is not None:
+                log(count)
 
-
-    def log_security_event(self, name, count):
+    def log_security_event(self, name: str, count: int) -> None:
+        """Log a security-pipeline counter to callbacks that support it."""
         for callback in self._callbacks:
-            if hasattr(callback, "log_security_event"):
-                callback.log_security_event(name, count)
+            log = getattr(callback, "log_security_event", None)
+            if log is not None:
+                log(name, count)

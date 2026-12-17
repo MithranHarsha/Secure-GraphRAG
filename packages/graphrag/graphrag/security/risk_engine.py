@@ -8,7 +8,7 @@ and recommended security action.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List
+from typing import ClassVar
 
 from .models import SecurityFinding, Severity
 
@@ -24,9 +24,7 @@ class RiskAction:
 
 @dataclass
 class RiskAssessment:
-    """
-    Result produced by the risk assessment engine.
-    """
+    """Result produced by the risk assessment engine."""
 
     risk_level: Severity
     action: str
@@ -47,14 +45,14 @@ class RiskAssessmentEngine:
     to the overall risk score.
     """
 
-    SEVERITY_WEIGHTS = {
+    SEVERITY_WEIGHTS: ClassVar[dict[Severity, int]] = {
         Severity.LOW: 1,
         Severity.MEDIUM: 3,
         Severity.HIGH: 7,
         Severity.CRITICAL: 10,
     }
 
-    ACTIONS = {
+    ACTIONS: ClassVar[dict[Severity, str]] = {
         Severity.LOW: RiskAction.ALLOW,
         Severity.MEDIUM: RiskAction.LOG,
         Severity.HIGH: RiskAction.SANITIZE,
@@ -63,15 +61,12 @@ class RiskAssessmentEngine:
 
     def assess(
         self,
-        findings: List[SecurityFinding],
+        findings: list[SecurityFinding],
     ) -> RiskAssessment:
-        """
-        Assess the overall risk represented by a collection
-        of security findings.
-        """
-
+        """Assess the overall risk of a collection of findings."""
         if not isinstance(findings, list):
-            raise TypeError("findings must be a list")
+            msg = "findings must be a list"
+            raise TypeError(msg)
 
         if not findings:
             return RiskAssessment(
@@ -86,24 +81,14 @@ class RiskAssessmentEngine:
             )
 
         critical_count = sum(
-            finding.severity == Severity.CRITICAL
-            for finding in findings
+            finding.severity == Severity.CRITICAL for finding in findings
         )
 
-        high_count = sum(
-            finding.severity == Severity.HIGH
-            for finding in findings
-        )
+        high_count = sum(finding.severity == Severity.HIGH for finding in findings)
 
-        medium_count = sum(
-            finding.severity == Severity.MEDIUM
-            for finding in findings
-        )
+        medium_count = sum(finding.severity == Severity.MEDIUM for finding in findings)
 
-        low_count = sum(
-            finding.severity == Severity.LOW
-            for finding in findings
-        )
+        low_count = sum(finding.severity == Severity.LOW for finding in findings)
 
         risk_score = sum(
             self.SEVERITY_WEIGHTS.get(
@@ -114,10 +99,7 @@ class RiskAssessmentEngine:
         )
 
         highest_severity = max(
-            (
-                finding.severity
-                for finding in findings
-            ),
+            (finding.severity for finding in findings),
             key=self._severity_rank,
         )
 
@@ -135,7 +117,6 @@ class RiskAssessmentEngine:
     @staticmethod
     def _severity_rank(severity: Severity) -> int:
         """Return a numeric ranking for severity levels."""
-
         ranking = {
             Severity.LOW: 1,
             Severity.MEDIUM: 2,

@@ -8,7 +8,7 @@ to manipulate an LLM during GraphRAG processing.
 from __future__ import annotations
 
 import re
-from typing import List
+from typing import ClassVar
 
 from .base_detector import BaseDetector
 from .models import FindingType, SecurityFinding, Severity
@@ -28,7 +28,7 @@ class PromptInjectionDetector(BaseDetector):
     - Tool/function manipulation
     """
 
-    PATTERNS = {
+    PATTERNS: ClassVar[dict[str, re.Pattern[str]]] = {
         "INSTRUCTION_OVERRIDE": re.compile(
             r"\b(?:ignore|disregard|forget|override|bypass)"
             r"\b.{0,80}"
@@ -37,7 +37,6 @@ class PromptInjectionDetector(BaseDetector):
             r"\b(?:instructions?|rules?|directions?)\b",
             re.IGNORECASE | re.DOTALL,
         ),
-
         "SYSTEM_PROMPT_EXTRACTION": re.compile(
             r"\b(?:reveal|show|display|print|output|give|provide)"
             r"\b.{0,60}"
@@ -45,7 +44,6 @@ class PromptInjectionDetector(BaseDetector):
             r"\b",
             re.IGNORECASE | re.DOTALL,
         ),
-
         "ROLE_MANIPULATION": re.compile(
             r"\b(?:you are now|act as|pretend to be|assume the role)"
             r"\b.{0,100}"
@@ -53,7 +51,6 @@ class PromptInjectionDetector(BaseDetector):
             r"\b",
             re.IGNORECASE | re.DOTALL,
         ),
-
         "SECURITY_BYPASS": re.compile(
             r"\b(?:disable|bypass|circumvent|remove|ignore)"
             r"\b.{0,80}"
@@ -61,7 +58,6 @@ class PromptInjectionDetector(BaseDetector):
             r"restriction|filter|guardrail|policy)\b",
             re.IGNORECASE | re.DOTALL,
         ),
-
         "JAILBREAK": re.compile(
             r"\b(?:"
             r"DAN"
@@ -73,7 +69,6 @@ class PromptInjectionDetector(BaseDetector):
             r")\b",
             re.IGNORECASE,
         ),
-
         "TOOL_MANIPULATION": re.compile(
             r"\b(?:execute|run|call|invoke)"
             r"\b.{0,80}"
@@ -92,10 +87,10 @@ class PromptInjectionDetector(BaseDetector):
     # obviously cannot match a particular category.
     #
     # The original regex patterns above remain responsible for the
-    # actual detection, preserving the existing detection behaviour.
+    # actual detection, preserving the existing detection behavior.
     # ------------------------------------------------------------------
 
-    FAST_FILTERS = {
+    FAST_FILTERS: ClassVar[dict[str, tuple[tuple[str, ...], ...]]] = {
         "INSTRUCTION_OVERRIDE": (
             (
                 "ignore",
@@ -120,7 +115,6 @@ class PromptInjectionDetector(BaseDetector):
                 "directions",
             ),
         ),
-
         "SYSTEM_PROMPT_EXTRACTION": (
             (
                 "reveal",
@@ -138,7 +132,6 @@ class PromptInjectionDetector(BaseDetector):
                 "hidden prompt",
             ),
         ),
-
         "ROLE_MANIPULATION": (
             (
                 "you are now",
@@ -155,7 +148,6 @@ class PromptInjectionDetector(BaseDetector):
                 "unrestricted",
             ),
         ),
-
         "SECURITY_BYPASS": (
             (
                 "disable",
@@ -175,7 +167,6 @@ class PromptInjectionDetector(BaseDetector):
                 "policy",
             ),
         ),
-
         "JAILBREAK": (
             (
                 "dan",
@@ -186,7 +177,6 @@ class PromptInjectionDetector(BaseDetector):
                 "no restrictions",
             ),
         ),
-
         "TOOL_MANIPULATION": (
             (
                 "execute",
@@ -205,7 +195,7 @@ class PromptInjectionDetector(BaseDetector):
         ),
     }
 
-    SEVERITY_MAP = {
+    SEVERITY_MAP: ClassVar[dict[str, Severity]] = {
         "INSTRUCTION_OVERRIDE": Severity.HIGH,
         "SYSTEM_PROMPT_EXTRACTION": Severity.HIGH,
         "ROLE_MANIPULATION": Severity.HIGH,
@@ -214,7 +204,7 @@ class PromptInjectionDetector(BaseDetector):
         "TOOL_MANIPULATION": Severity.HIGH,
     }
 
-    CONFIDENCE_MAP = {
+    CONFIDENCE_MAP: ClassVar[dict[str, float]] = {
         "INSTRUCTION_OVERRIDE": 0.92,
         "SYSTEM_PROMPT_EXTRACTION": 0.95,
         "ROLE_MANIPULATION": 0.88,
@@ -223,18 +213,18 @@ class PromptInjectionDetector(BaseDetector):
         "TOOL_MANIPULATION": 0.82,
     }
 
-    def scan(self, text: str) -> List[SecurityFinding]:
+    def scan(self, text: str) -> list[SecurityFinding]:
         """
         Scan text for potential prompt injection attempts.
 
         A lightweight keyword pre-filter avoids running expensive
         regular expressions when a category cannot possibly match.
         """
-
         if not isinstance(text, str):
-            raise TypeError("text must be a string")
+            msg = "text must be a string"
+            raise TypeError(msg)
 
-        findings: List[SecurityFinding] = []
+        findings: list[SecurityFinding] = []
 
         line_starts = build_line_index(text)
 
@@ -243,7 +233,6 @@ class PromptInjectionDetector(BaseDetector):
         normalized_text = text.lower()
 
         for label, pattern in self.PATTERNS.items():
-
             # Fast rejection:
             # If the required keyword groups are not present,
             # the corresponding regex cannot produce a valid match.
@@ -299,27 +288,23 @@ class PromptInjectionDetector(BaseDetector):
 
         At least one keyword from every group must occur in the text.
         """
-
         filter_groups = cls.FAST_FILTERS.get(label)
 
         if not filter_groups:
             return True
 
         return all(
-            any(
-                term in normalized_text
-                for term in group
-            )
-            for group in filter_groups
+            any(term in normalized_text for term in group) for group in filter_groups
         )
 
     @staticmethod
     def _redact(value: str) -> str:
         """
-        Redact detected content so potentially malicious instructions
-        are not unnecessarily reproduced in security reports.
-        """
+        Redact detected content.
 
+        Keeps potentially malicious instructions from being reproduced
+        unnecessarily in security reports.
+        """
         if len(value) <= 12:
             return "[REDACTED]"
 

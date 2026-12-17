@@ -166,11 +166,17 @@ def main() -> None:
         print("=" * 70)
         print("SecurityGraphRAG Phase 5/7 - Performance / Overhead Evaluation")
         print("=" * 70)
-        print(f"Detector mean latency (combined pipeline): {pipeline_benchmark.mean_latency_ms:.4f} ms")
+        print(
+            f"Detector mean latency (combined pipeline): {pipeline_benchmark.mean_latency_ms:.4f} ms"
+        )
         print(f"Detector P95 latency (combined pipeline):   {document_p95_ms:.4f} ms")
-        print(f"Detector throughput:                        {pipeline_benchmark.throughput_per_second:.0f} scans/s")
+        print(
+            f"Detector throughput:                        {pipeline_benchmark.throughput_per_second:.0f} scans/s"
+        )
         print()
-        print(f"Query-path screening ({query_screening['num_queries']} labeled queries, {query_screening['iterations_per_query']} iters each):")
+        print(
+            f"Query-path screening ({query_screening['num_queries']} labeled queries, {query_screening['iterations_per_query']} iters each):"
+        )
         print(f"  Mean latency:   {query_screening['mean_latency_ms']:.4f} ms")
         print(f"  Median latency: {query_screening['median_latency_ms']:.4f} ms")
         print(f"  P95 latency:    {query_screening['p95_latency_ms']:.4f} ms")
@@ -183,7 +189,9 @@ def main() -> None:
         print()
         print(f"Real indexing run on {stats['num_documents']} documents:")
         print(f"  Total wall-clock runtime:                 {total_runtime:.2f} s")
-        for name, seconds in report["real_indexing_run"]["workflow_breakdown_seconds"].items():
+        for name, seconds in report["real_indexing_run"][
+            "workflow_breakdown_seconds"
+        ].items():
             flag = " (security-relevant)" if name in SECURITY_RELEVANT_WORKFLOWS else ""
             print(f"    {name:<28}{seconds:>10.3f} s{flag}")
         print(f"  Security-relevant time (sum of flagged):  {security_time:.3f} s")

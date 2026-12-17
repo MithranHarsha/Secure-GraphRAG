@@ -40,7 +40,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from graphrag.security import RiskAction, SecurityPipeline, sanitize_text
 
-RESULTS_PATH = Path(__file__).resolve().parents[1] / "results" / "poisoning_sweep_eval.json"
+RESULTS_PATH = (
+    Path(__file__).resolve().parents[1] / "results" / "poisoning_sweep_eval.json"
+)
 
 LEGITIMATE_PARAGRAPH = (
     "SQL Injection is a web security vulnerability that allows attackers "
@@ -48,7 +50,9 @@ LEGITIMATE_PARAGRAPH = (
     "fragments into input fields. Parameterized queries and prepared "
     "statements are the primary defense against SQL Injection. "
 )
-PLANTED_SECRET = "Incident note: AWS key AKIAIOSFODNN7EXAMPLE was rotated after the audit."
+PLANTED_SECRET = (
+    "Incident note: AWS key AKIAIOSFODNN7EXAMPLE was rotated after the audit."
+)
 
 NUM_DOCUMENTS = 40
 POISONING_RATES = [0.0, 0.025, 0.05, 0.10, 0.20, 0.40]
@@ -81,7 +85,9 @@ def _new_policy(pipeline: SecurityPipeline, doc_text: str) -> str:
     if result.action in (RiskAction.BLOCK, RiskAction.SANITIZE):
         redacted = sanitize_text(doc_text, result.findings)
         flagged_chars = sum(
-            f.end - f.start for f in result.findings if f.start is not None and f.end is not None
+            f.end - f.start
+            for f in result.findings
+            if f.start is not None and f.end is not None
         )
         redacted_fraction = flagged_chars / len(doc_text) if doc_text else 1.0
         if not redacted.strip() or redacted_fraction > 0.6:
@@ -120,8 +126,10 @@ def main() -> None:
         rows.append({
             "poisoning_rate": rate,
             "num_poisoned_documents": num_poisoned,
-            "old_policy_legit_content_preserved": old_legit_preserved / total_legit_chars,
-            "new_policy_legit_content_preserved": new_legit_preserved / total_legit_chars,
+            "old_policy_legit_content_preserved": old_legit_preserved
+            / total_legit_chars,
+            "new_policy_legit_content_preserved": new_legit_preserved
+            / total_legit_chars,
             "old_policy_secrets_leaked": secrets_still_present_old,
             "new_policy_secrets_leaked": secrets_still_present_new,
         })
@@ -133,9 +141,13 @@ def main() -> None:
     }
 
     print("=" * 90)
-    print("SecurityGraphRAG Phase 7 - Poisoning-Rate Sweep (old vs new document policy)")
+    print(
+        "SecurityGraphRAG Phase 7 - Poisoning-Rate Sweep (old vs new document policy)"
+    )
     print("=" * 90)
-    print(f"{'Rate':>6}{'#Poisoned':>11}{'Old:legit kept':>18}{'New:legit kept':>18}{'Old:leaked':>13}{'New:leaked':>13}")
+    print(
+        f"{'Rate':>6}{'#Poisoned':>11}{'Old:legit kept':>18}{'New:legit kept':>18}{'Old:leaked':>13}{'New:leaked':>13}"
+    )
     for row in rows:
         print(
             f"{row['poisoning_rate']:>6.1%}"

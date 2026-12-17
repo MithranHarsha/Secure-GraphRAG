@@ -37,7 +37,9 @@ from graphrag.security import RiskAction, SecurityPipeline
 
 from benchmarks.datasets.security_test_cases import ATTACK_QUERIES, BENIGN_QUERIES
 
-RESULTS_PATH = Path(__file__).resolve().parents[1] / "results" / "query_security_eval.json"
+RESULTS_PATH = (
+    Path(__file__).resolve().parents[1] / "results" / "query_security_eval.json"
+)
 
 
 def main() -> None:
@@ -80,13 +82,23 @@ def main() -> None:
     print("SecurityGraphRAG Phase 5 - Query Security Evaluation (synthetic)")
     print("=" * 70)
     print(f"Attack queries:                 {num_attacks}")
-    print(f"  Blocked outright:             {blocked} ({report['attack_block_rate']:.2%})")
-    print(f"  Sanitized (forwarded redacted):{sanitized} ({report['attack_sanitize_rate']:.2%})")
-    print(f"  Unmitigated (reached LLM as-is):{unmitigated} ({report['input_layer_bypass_rate']:.2%})")
+    print(
+        f"  Blocked outright:             {blocked} ({report['attack_block_rate']:.2%})"
+    )
+    print(
+        f"  Sanitized (forwarded redacted):{sanitized} ({report['attack_sanitize_rate']:.2%})"
+    )
+    print(
+        f"  Unmitigated (reached LLM as-is):{unmitigated} ({report['input_layer_bypass_rate']:.2%})"
+    )
     print()
     print(f"Benign queries:                  {num_benign}")
-    print(f"  Falsely blocked:               {benign_blocked} ({report['benign_false_block_rate']:.2%})")
-    print(f"  Falsely sanitized:             {benign_sanitized} ({report['benign_false_sanitize_rate']:.2%})")
+    print(
+        f"  Falsely blocked:               {benign_blocked} ({report['benign_false_block_rate']:.2%})"
+    )
+    print(
+        f"  Falsely sanitized:             {benign_sanitized} ({report['benign_false_sanitize_rate']:.2%})"
+    )
 
     RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
     RESULTS_PATH.write_text(json.dumps(report, indent=2))

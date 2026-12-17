@@ -8,7 +8,7 @@ accidentally be ingested into the GraphRAG knowledge base.
 from __future__ import annotations
 
 import re
-from typing import List
+from typing import ClassVar
 
 from .base_detector import BaseDetector
 from .models import FindingType, SecurityFinding, Severity
@@ -29,33 +29,17 @@ class SecretDetector(BaseDetector):
     - Private keys
     """
 
-    PATTERNS = {
-        "AWS_ACCESS_KEY": re.compile(
-            r"\bAKIA[0-9A-Z]{16}\b"
-        ),
-
-        "GITHUB_TOKEN": re.compile(
-            r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b"
-        ),
-
-        "OPENAI_API_KEY": re.compile(
-            r"\bsk-[A-Za-z0-9]{20,}\b"
-        ),
-
-        "GOOGLE_API_KEY": re.compile(
-            r"\bAIza[0-9A-Za-z_-]{35}\b"
-        ),
-
-        "BEARER_TOKEN": re.compile(
-            r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{20,}\b"
-        ),
-
+    PATTERNS: ClassVar[dict[str, re.Pattern[str]]] = {
+        "AWS_ACCESS_KEY": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+        "GITHUB_TOKEN": re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b"),
+        "OPENAI_API_KEY": re.compile(r"\bsk-[A-Za-z0-9]{20,}\b"),
+        "GOOGLE_API_KEY": re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"),
+        "BEARER_TOKEN": re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{20,}\b"),
         "JWT": re.compile(
             r"\beyJ[A-Za-z0-9_-]+\."
             r"eyJ[A-Za-z0-9_-]+\."
             r"[A-Za-z0-9_-]+\b"
         ),
-
         "PRIVATE_KEY": re.compile(
             r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----"
         ),
@@ -64,9 +48,8 @@ class SecretDetector(BaseDetector):
     # Cheap literal checks performed before executing the corresponding
     # regular expression. These checks only reject categories that
     # definitely cannot match.
-    FAST_FILTERS = {
+    FAST_FILTERS: ClassVar[dict[str, tuple[str, ...]]] = {
         "AWS_ACCESS_KEY": ("AKIA",),
-
         "GITHUB_TOKEN": (
             "ghp_",
             "gho_",
@@ -74,19 +57,14 @@ class SecretDetector(BaseDetector):
             "ghs_",
             "ghr_",
         ),
-
         "OPENAI_API_KEY": ("sk-",),
-
         "GOOGLE_API_KEY": ("AIza",),
-
         "BEARER_TOKEN": ("bearer",),
-
         "JWT": ("eyJ",),
-
         "PRIVATE_KEY": ("-----BEGIN",),
     }
 
-    SEVERITY_MAP = {
+    SEVERITY_MAP: ClassVar[dict[str, Severity]] = {
         "AWS_ACCESS_KEY": Severity.CRITICAL,
         "GITHUB_TOKEN": Severity.CRITICAL,
         "OPENAI_API_KEY": Severity.CRITICAL,
@@ -96,7 +74,7 @@ class SecretDetector(BaseDetector):
         "PRIVATE_KEY": Severity.CRITICAL,
     }
 
-    CONFIDENCE_MAP = {
+    CONFIDENCE_MAP: ClassVar[dict[str, float]] = {
         "AWS_ACCESS_KEY": 0.99,
         "GITHUB_TOKEN": 0.98,
         "OPENAI_API_KEY": 0.90,
@@ -106,18 +84,18 @@ class SecretDetector(BaseDetector):
         "PRIVATE_KEY": 0.99,
     }
 
-    def scan(self, text: str) -> List[SecurityFinding]:
+    def scan(self, text: str) -> list[SecurityFinding]:
         """
         Scan text for potentially exposed secrets.
 
         A lightweight literal pre-filter avoids running regexes for
         secret categories whose identifying prefix is absent.
         """
-
         if not isinstance(text, str):
-            raise TypeError("text must be a string")
+            msg = "text must be a string"
+            raise TypeError(msg)
 
-        findings: List[SecurityFinding] = []
+        findings: list[SecurityFinding] = []
 
         line_starts = build_line_index(text)
 
@@ -125,7 +103,6 @@ class SecretDetector(BaseDetector):
         normalized_text = text.lower()
 
         for label, pattern in self.PATTERNS.items():
-
             if not self._passes_fast_filter(
                 label,
                 normalized_text,
@@ -152,8 +129,7 @@ class SecretDetector(BaseDetector):
                         start=start,
                         end=end,
                         reason=(
-                            f"Detected potential "
-                            f"{label.lower().replace('_', ' ')}."
+                            f"Detected potential {label.lower().replace('_', ' ')}."
                         ),
                         metadata={
                             "confidence": self.CONFIDENCE_MAP[label],
@@ -170,19 +146,13 @@ class SecretDetector(BaseDetector):
         label: str,
         normalized_text: str,
     ) -> bool:
-        """
-        Quickly determine whether a secret category could possibly match.
-        """
-
+        """Quickly determine whether a secret category could possibly match."""
         indicators = cls.FAST_FILTERS.get(label)
 
         if not indicators:
             return True
 
-        return any(
-            indicator.lower() in normalized_text
-            for indicator in indicators
-        )
+        return any(indicator.lower() in normalized_text for indicator in indicators)
 
     @staticmethod
     def _redact(value: str) -> str:
@@ -192,7 +162,6 @@ class SecretDetector(BaseDetector):
         Keep only a small prefix so that the finding can still be
         identified during debugging.
         """
-
         if len(value) <= 8:
             return "[REDACTED]"
 

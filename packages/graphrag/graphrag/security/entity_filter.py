@@ -8,16 +8,14 @@ in the GraphRAG knowledge graph.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, List
+from typing import Any, ClassVar
 
 
 @dataclass
 class EntityFilterResult:
-    """
-    Result of evaluating an entity.
-    """
+    """Result of evaluating an entity."""
 
-    entity: Dict[str, Any]
+    entity: dict[str, Any]
     allowed: bool
     reason: str = ""
 
@@ -30,7 +28,7 @@ class EntitySecurityFilter:
     API_KEY, or PRIVATE_KEY can be blocked before entering the graph.
     """
 
-    DEFAULT_BLOCKED_LABELS = {
+    DEFAULT_BLOCKED_LABELS: ClassVar[set[str]] = {
         "PASSWORD",
         "SECRET",
         "TOKEN",
@@ -41,7 +39,7 @@ class EntitySecurityFilter:
         "ACCESS_KEY",
     }
 
-    def __init__(self, blocked_labels: List[str] | None = None):
+    def __init__(self, blocked_labels: list[str] | None = None):
         """
         Initialize the entity security filter.
 
@@ -51,16 +49,12 @@ class EntitySecurityFilter:
             Entity labels that should be blocked.
             If omitted, the default sensitive labels are used.
         """
-
         if blocked_labels is None:
             self.blocked_labels = self.DEFAULT_BLOCKED_LABELS.copy()
         else:
-            self.blocked_labels = {
-                label.upper()
-                for label in blocked_labels
-            }
+            self.blocked_labels = {label.upper() for label in blocked_labels}
 
-    def evaluate(self, entity: Dict[str, Any]) -> EntityFilterResult:
+    def evaluate(self, entity: dict[str, Any]) -> EntityFilterResult:
         """
         Evaluate a single entity.
 
@@ -71,25 +65,18 @@ class EntitySecurityFilter:
             "type": "PERSON"
         }
         """
-
         if not isinstance(entity, dict):
-            raise TypeError("entity must be a dictionary")
+            msg = "entity must be a dictionary"
+            raise TypeError(msg)
 
-        entity_type = str(
-            entity.get("type", "")
-        ).upper()
-
-        entity_name = str(
-            entity.get("name", "")
-        )
+        entity_type = str(entity.get("type", "")).upper()
 
         if entity_type in self.blocked_labels:
             return EntityFilterResult(
                 entity=entity,
                 allowed=False,
                 reason=(
-                    f"Entity type '{entity_type}' is blocked "
-                    "by the security policy."
+                    f"Entity type '{entity_type}' is blocked by the security policy."
                 ),
             )
 
@@ -101,14 +88,12 @@ class EntitySecurityFilter:
 
     def filter_entities(
         self,
-        entities: List[Dict[str, Any]],
-    ) -> List[Dict[str, Any]]:
-        """
-        Return only entities that pass the security policy.
-        """
-
+        entities: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Return only entities that pass the security policy."""
         if not isinstance(entities, list):
-            raise TypeError("entities must be a list")
+            msg = "entities must be a list"
+            raise TypeError(msg)
 
         allowed_entities = []
 
@@ -122,14 +107,12 @@ class EntitySecurityFilter:
 
     def get_blocked_entities(
         self,
-        entities: List[Dict[str, Any]],
-    ) -> List[EntityFilterResult]:
-        """
-        Return detailed results for entities blocked by the policy.
-        """
-
+        entities: list[dict[str, Any]],
+    ) -> list[EntityFilterResult]:
+        """Return detailed results for entities blocked by the policy."""
         if not isinstance(entities, list):
-            raise TypeError("entities must be a list")
+            msg = "entities must be a list"
+            raise TypeError(msg)
 
         blocked_entities = []
 

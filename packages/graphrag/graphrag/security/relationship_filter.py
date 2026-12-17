@@ -8,16 +8,14 @@ in the GraphRAG knowledge graph.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, List
+from typing import Any, ClassVar
 
 
 @dataclass
 class RelationshipFilterResult:
-    """
-    Result of evaluating a relationship.
-    """
+    """Result of evaluating a relationship."""
 
-    relationship: Dict[str, Any]
+    relationship: dict[str, Any]
     allowed: bool
     reason: str = ""
 
@@ -30,7 +28,7 @@ class RelationshipSecurityFilter:
     relationship types can be blocked before entering the graph.
     """
 
-    DEFAULT_BLOCKED_RELATIONSHIPS = {
+    DEFAULT_BLOCKED_RELATIONSHIPS: ClassVar[set[str]] = {
         "HAS_PASSWORD",
         "HAS_SECRET",
         "HAS_TOKEN",
@@ -43,7 +41,7 @@ class RelationshipSecurityFilter:
 
     def __init__(
         self,
-        blocked_relationships: List[str] | None = None,
+        blocked_relationships: list[str] | None = None,
     ):
         """
         Initialize the relationship security filter.
@@ -54,20 +52,16 @@ class RelationshipSecurityFilter:
             Relationship types that should be blocked.
             If omitted, the default sensitive relationships are used.
         """
-
         if blocked_relationships is None:
-            self.blocked_relationships = (
-                self.DEFAULT_BLOCKED_RELATIONSHIPS.copy()
-            )
+            self.blocked_relationships = self.DEFAULT_BLOCKED_RELATIONSHIPS.copy()
         else:
             self.blocked_relationships = {
-                relationship.upper()
-                for relationship in blocked_relationships
+                relationship.upper() for relationship in blocked_relationships
             }
 
     def evaluate(
         self,
-        relationship: Dict[str, Any],
+        relationship: dict[str, Any],
     ) -> RelationshipFilterResult:
         """
         Evaluate a single relationship.
@@ -80,13 +74,11 @@ class RelationshipSecurityFilter:
             "type": "HAS_PASSWORD"
         }
         """
-
         if not isinstance(relationship, dict):
-            raise TypeError("relationship must be a dictionary")
+            msg = "relationship must be a dictionary"
+            raise TypeError(msg)
 
-        relationship_type = str(
-            relationship.get("type", "")
-        ).upper()
+        relationship_type = str(relationship.get("type", "")).upper()
 
         if relationship_type in self.blocked_relationships:
             return RelationshipFilterResult(
@@ -106,14 +98,12 @@ class RelationshipSecurityFilter:
 
     def filter_relationships(
         self,
-        relationships: List[Dict[str, Any]],
-    ) -> List[Dict[str, Any]]:
-        """
-        Return only relationships that pass the security policy.
-        """
-
+        relationships: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Return only relationships that pass the security policy."""
         if not isinstance(relationships, list):
-            raise TypeError("relationships must be a list")
+            msg = "relationships must be a list"
+            raise TypeError(msg)
 
         allowed_relationships = []
 
@@ -127,15 +117,12 @@ class RelationshipSecurityFilter:
 
     def get_blocked_relationships(
         self,
-        relationships: List[Dict[str, Any]],
-    ) -> List[RelationshipFilterResult]:
-        """
-        Return detailed results for relationships blocked
-        by the security policy.
-        """
-
+        relationships: list[dict[str, Any]],
+    ) -> list[RelationshipFilterResult]:
+        """Return detailed results for relationships blocked by the policy."""
         if not isinstance(relationships, list):
-            raise TypeError("relationships must be a list")
+            msg = "relationships must be a list"
+            raise TypeError(msg)
 
         blocked_relationships = []
 

@@ -1,14 +1,11 @@
-"""
-Logging utilities for SecurityGraphRAG.
-"""
+"""Logging utilities for SecurityGraphRAG."""
 
 import logging
-from typing import Optional
 
 
 def get_security_logger(name: str = "SecurityGraphRAG") -> logging.Logger:
     """
-    Returns a configured logger.
+    Return a configured logger.
 
     Parameters
     ----------
@@ -19,7 +16,6 @@ def get_security_logger(name: str = "SecurityGraphRAG") -> logging.Logger:
     -------
     logging.Logger
     """
-
     logger = logging.getLogger(name)
 
     if logger.handlers:

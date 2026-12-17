@@ -1,16 +1,11 @@
-"""
-Configuration for the SecurityGraphRAG framework.
-"""
+"""Configuration for the SecurityGraphRAG framework."""
 
 from dataclasses import dataclass, field
-from typing import List
 
 
 @dataclass
 class SecurityConfig:
-    """
-    Global configuration for all security modules.
-    """
+    """Global configuration for all security modules."""
 
     # Enable/Disable modules
     enable_pii_detection: bool = True
@@ -26,7 +21,7 @@ class SecurityConfig:
     prompt_injection_threshold: float = 0.65
 
     # Blocked entity labels
-    blocked_entity_labels: List[str] = field(
+    blocked_entity_labels: list[str] = field(
         default_factory=lambda: [
             "PASSWORD",
             "SECRET",

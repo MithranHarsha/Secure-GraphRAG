@@ -86,7 +86,6 @@ async def finalize_graph(
             Sample rows keyed by ``"entities"`` and
             ``"relationships"``, up to 5 each.
     """
-
     degree_map = await _build_degree_map(relationships_table)
 
     entity_samples = await finalize_entities(
@@ -111,7 +110,6 @@ async def _build_degree_map(
     relationships_table: Table,
 ) -> dict[str, int]:
     """Stream relationship rows to compute node degrees."""
-
     seen: set[tuple[str, str]] = set()
     degree: Counter[str] = Counter()
 

@@ -6,7 +6,56 @@
 
 ## SecurityGraphRAG
 
-This fork adds a security layer (`packages/graphrag/graphrag/security/`) on top of upstream GraphRAG: PII/secret/prompt-injection detection at document ingestion and query time, content- and type-aware entity/relationship filtering before the knowledge graph is built, and secret redaction on generated responses before they're returned. See [research/SECURITYGRAPHRAG_REPORT.md](./research/SECURITYGRAPHRAG_REPORT.md) for the architecture, mechanisms, and real pilot-scale evaluation results (detection P/R/F1, outcome-level attack success rate, a full detector-subset ablation, a poisoning-rate sweep, and measured performance overhead), and `benchmarks/` for the runnable scripts behind every number in that report.
+This project adds a security layer to [Microsoft GraphRAG](https://github.com/microsoft/graphrag) v3.1.1. It is a pilot-scale research prototype and is not affiliated with Microsoft.
+
+| Stage | What the security layer does |
+|---|---|
+| Document loading | Scans for PII, secrets, and prompt injection. Redacts flagged text when it finds a high-risk item, and drops the document only if redaction would remove more than 60% of it. |
+| Graph building | Blocks entities with sensitive types (such as `PASSWORD` or `API_KEY`) or whose text contains PII or secrets. Blocks relationships whose description contains a secret. |
+| Queries | Refuses critical-risk queries before they reach the LLM, and redacts high-risk ones. |
+| Responses | Redacts secrets from complete responses. Streaming responses are **not** screened. |
+
+The code is in [`packages/graphrag/graphrag/security/`](./packages/graphrag/graphrag/security/). It runs by default during indexing and querying, with no configuration.
+
+### Install from source
+
+The `graphrag` package on PyPI is Microsoft's and does not include this security layer. You need [uv](https://docs.astral.sh/uv/) and Python 3.11 to 3.13:
+
+```bash
+git clone https://github.com/MithranHarsha/Secure-GraphRAG.git
+cd Secure-GraphRAG
+uv sync --all-packages
+uv run graphrag --help
+```
+
+To log run timings and security events to [Weights & Biases](https://wandb.ai), install the optional extra and log in. Indexing works the same without it.
+
+```bash
+uv sync --all-packages --extra observability
+uv run wandb login
+```
+
+### Pilot results
+
+| Measure | Result |
+|---|---|
+| Labeled attack cases detected | 16 of 16 |
+| False alarms on clean text | 0 of 8 |
+| Attack queries that succeeded against a live LLM | 0 of 6 |
+| Share of indexing time spent in the workflows that run security checks | 0.22% |
+
+These come from a small, self-written test set, so treat them as a first check and not a validated benchmark. The [full report](./research/SECURITYGRAPHRAG_REPORT.md) covers the design, ablation and poisoning experiments, and limitations. The scripts behind the numbers are in [`benchmarks/`](./benchmarks/).
+
+### Run the tests
+
+```bash
+uv run poe test_unit
+uv run pytest packages/graphrag/tests
+```
+
+## Upstream GraphRAG
+
+The rest of this README comes from the original project.
 
 <div align="left">
   <a href="https://pypi.org/project/graphrag/">

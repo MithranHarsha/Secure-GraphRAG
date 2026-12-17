@@ -58,8 +58,7 @@ async def finalize_relationships(
         if secret_detector.scan(description):
             blocked_count += 1
             logger.warning(
-                "Relationship '%s' -> '%s' blocked: "
-                "description exposes a secret",
+                "Relationship '%s' -> '%s' blocked: description exposes a secret",
                 key[0],
                 key[1],
             )

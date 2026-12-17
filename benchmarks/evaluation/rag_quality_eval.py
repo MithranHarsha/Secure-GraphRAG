@@ -45,7 +45,9 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent / "golden_corpus_project"
 RESULTS_PATH = Path(__file__).resolve().parents[1] / "results" / "rag_quality_eval.json"
 
 
-def _load_doc_id_by_text_unit(text_units: pd.DataFrame, documents: pd.DataFrame) -> dict:
+def _load_doc_id_by_text_unit(
+    text_units: pd.DataFrame, documents: pd.DataFrame
+) -> dict:
     """Map a text unit's short_id (human_readable_id) to its source document title.
 
     BasicSearchContext.build_context keys its "sources" context table by
@@ -83,7 +85,9 @@ async def _run() -> dict:
         )
 
         retrieved_titles: list[str] = []
-        text_unit_df = context_data.get("sources") if isinstance(context_data, dict) else None
+        text_unit_df = (
+            context_data.get("sources") if isinstance(context_data, dict) else None
+        )
         if isinstance(text_unit_df, pd.DataFrame) and "id" in text_unit_df.columns:
             for tu_id in text_unit_df["id"]:
                 title = doc_by_text_unit.get(tu_id, "")
@@ -108,14 +112,18 @@ async def _run() -> dict:
             "hit_at_k": rank is not None,
             "keywords_expected": keywords,
             "keywords_found": keywords_found,
-            "keyword_grounding_score": len(keywords_found) / len(keywords) if keywords else None,
+            "keyword_grounding_score": len(keywords_found) / len(keywords)
+            if keywords
+            else None,
             "response": response,
         })
 
     mrr = sum(q["reciprocal_rank"] for q in per_question) / len(per_question)
     recall_at_k = sum(1 for q in per_question if q["hit_at_k"]) / len(per_question)
     avg_keyword_grounding = sum(
-        q["keyword_grounding_score"] for q in per_question if q["keyword_grounding_score"] is not None
+        q["keyword_grounding_score"]
+        for q in per_question
+        if q["keyword_grounding_score"] is not None
     ) / len(per_question)
 
     indexed_questions = [q for q in per_question if q["expected_doc_was_indexed"]]
@@ -129,7 +137,8 @@ async def _run() -> dict:
         "recall_at_k": recall_at_k,
         "avg_keyword_grounding_score": avg_keyword_grounding,
         "mrr_on_indexed_docs_only": (
-            sum(q["reciprocal_rank"] for q in indexed_questions) / len(indexed_questions)
+            sum(q["reciprocal_rank"] for q in indexed_questions)
+            / len(indexed_questions)
             if indexed_questions
             else None
         ),
@@ -145,15 +154,25 @@ def main() -> None:
     print("=" * 70)
     print(f"Questions:                          {report['num_questions']}")
     print(f"  ...expected doc survived indexing: {report['num_expected_docs_indexed']}")
-    print(f"  ...expected doc blocked by security:{report['num_expected_docs_blocked_by_security']}")
+    print(
+        f"  ...expected doc blocked by security:{report['num_expected_docs_blocked_by_security']}"
+    )
     print(f"Recall@K (basic_search):            {report['recall_at_k']:.2%}")
     print(f"MRR:                                 {report['mrr']:.3f}")
-    print(f"MRR (indexed docs only):             {report['mrr_on_indexed_docs_only']:.3f}" if report["mrr_on_indexed_docs_only"] is not None else "MRR (indexed docs only): n/a")
-    print(f"Avg keyword-grounding score:         {report['avg_keyword_grounding_score']:.2%}")
+    print(
+        f"MRR (indexed docs only):             {report['mrr_on_indexed_docs_only']:.3f}"
+        if report["mrr_on_indexed_docs_only"] is not None
+        else "MRR (indexed docs only): n/a"
+    )
+    print(
+        f"Avg keyword-grounding score:         {report['avg_keyword_grounding_score']:.2%}"
+    )
     print()
     for q in report["per_question"]:
         flag = "BLOCKED" if not q["expected_doc_was_indexed"] else "indexed"
-        print(f"- [{flag}] {q['question'][:60]!r} -> rank={q['rank_of_expected_doc']} grounding={q['keyword_grounding_score']}")
+        print(
+            f"- [{flag}] {q['question'][:60]!r} -> rank={q['rank_of_expected_doc']} grounding={q['keyword_grounding_score']}"
+        )
 
     RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
     RESULTS_PATH.write_text(json.dumps(report, indent=2))

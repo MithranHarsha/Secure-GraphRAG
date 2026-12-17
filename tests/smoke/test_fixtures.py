@@ -118,6 +118,10 @@ async def prepare_azurite_data(input_path: str, azure: dict) -> Callable[[], Non
     return lambda: input_storage._delete_container()  # noqa: SLF001
 
 
+@pytest.mark.skipif(
+    not os.getenv("GRAPHRAG_API_BASE"),
+    reason="GRAPHRAG_API_BASE is not set; a live model endpoint is required",
+)
 class TestIndexer:
     params: ClassVar[dict[str, list[tuple[str, dict[str, Any]]]]] = {
         "test_fixture": _load_fixtures()

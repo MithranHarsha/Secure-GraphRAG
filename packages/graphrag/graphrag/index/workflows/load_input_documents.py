@@ -94,9 +94,7 @@ async def load_input_documents(
                 # coverage, not post-redaction string length: the
                 # "[REDACTED]" placeholder's own length would otherwise
                 # distort the ratio for short documents.
-                redacted_fraction = (
-                    flagged_chars / len(doc.text) if doc.text else 1.0
-                )
+                redacted_fraction = flagged_chars / len(doc.text) if doc.text else 1.0
 
                 if (
                     not redacted_text.strip()

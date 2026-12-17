@@ -61,14 +61,10 @@ async def finalize_entities(
             continue
         seen_titles.add(title)
 
-        filter_result = entity_filter.evaluate(
-            {"name": title, "type": row.get("type")}
-        )
+        filter_result = entity_filter.evaluate({"name": title, "type": row.get("type")})
         if not filter_result.allowed:
             blocked_by_type_count += 1
-            logger.warning(
-                "Entity '%s' blocked: %s", title, filter_result.reason
-            )
+            logger.warning("Entity '%s' blocked: %s", title, filter_result.reason)
             continue
 
         content = f"{title} {row.get('description') or ''}"
@@ -105,5 +101,7 @@ async def finalize_entities(
         callbacks.log_entity_count(entity_count)
     if callbacks and hasattr(callbacks, "log_security_event"):
         callbacks.log_security_event("entities_blocked_by_type", blocked_by_type_count)
-        callbacks.log_security_event("entities_blocked_by_content", blocked_by_content_count)
+        callbacks.log_security_event(
+            "entities_blocked_by_content", blocked_by_content_count
+        )
     return sample_rows

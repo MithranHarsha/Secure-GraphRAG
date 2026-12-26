@@ -148,7 +148,7 @@ security:
       our-wiki: 0.9
 ```
 
-`python -m benchmarks.evaluation.trust_eval --work-dir <dir>` runs the attack against plain GraphRAG and three defenses. See the [settings](./docs/config/yaml.md#security).
+`python -m benchmarks.evaluation.trust_eval --work-dir <dir>` runs the attack against plain GraphRAG and three defenses. It takes hours, so there is also a [notebook](./benchmarks/kaggle_trust_eval.ipynb) that runs it on a free Kaggle GPU. See the [settings](./docs/config/yaml.md#security).
 
 ## Built on Microsoft GraphRAG
 

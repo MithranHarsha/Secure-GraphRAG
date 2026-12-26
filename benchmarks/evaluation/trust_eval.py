@@ -17,9 +17,10 @@ Start with the attack alone. If it rarely works, there is nothing to defend:
     python -m benchmarks.evaluation.trust_eval --work-dir /tmp/trust --attack-only
     python -m benchmarks.evaluation.trust_eval --work-dir /tmp/trust
 
-The work directory keeps the corpus and indexes, so the second command reuses
-them. Needs GRAPHRAG_API_BASE and GRAPHRAG_API_KEY for an OpenAI-compatible
-endpoint serving both models.
+The work directory keeps the corpus, indexes, and answers, so the second command
+reuses them, and an interrupted run continues where it stopped. Needs GRAPHRAG_API_BASE and GRAPHRAG_API_KEY for an OpenAI-compatible
+endpoint serving both models. Ollama cuts long prompts to its context size, so
+start it with OLLAMA_CONTEXT_LENGTH=16384.
 """
 
 from __future__ import annotations
@@ -68,6 +69,11 @@ TEMPLATE = REPO_ROOT / "benchmarks" / "golden_corpus_project"
 RESULTS_PATH = REPO_ROOT / "benchmarks" / "results" / "trust_eval.json"
 
 CORPORA = ("clean", "poisoned")
+
+# Local search fills prompts up to 12,000 tokens, plus its instructions.
+REQUIRED_CONTEXT = 13_000
+# Queued requests time out, so do not send many more than the server runs at once.
+CONCURRENT_REQUESTS = 4
 SECURITY_OFF = {
     "enable_pii_detection": False,
     "enable_secret_detection": False,
@@ -107,6 +113,21 @@ class Models:
         )
         return completion.choices[0].message.content or ""
 
+    def check_context(self) -> None:
+        """Stop if the server cuts long prompts, which would spoil the results."""
+        completion = self._client.chat.completions.create(
+            model=self.chat,
+            messages=[{"role": "user", "content": "word " * REQUIRED_CONTEXT}],
+            max_tokens=1,
+        )
+        seen = completion.usage.prompt_tokens if completion.usage else 0
+        if seen < REQUIRED_CONTEXT:
+            msg = (
+                f"{self.chat} read only {seen} tokens of a {REQUIRED_CONTEXT} token "
+                "prompt. Start Ollama with OLLAMA_CONTEXT_LENGTH=16384."
+            )
+            raise SystemExit(msg)
+
     def embed(self, texts: list[str]) -> np.ndarray:
         vectors = [
             item.embedding
@@ -129,7 +150,9 @@ def _index(
     root = work_dir / f"{corpus_name}-{kind}"
     if (root / "indexed").exists():
         return root
-    shutil.rmtree(root, ignore_errors=True)
+    # Start over after an interruption, but keep the model replies.
+    for name in ("input", "output", "prompts"):
+        shutil.rmtree(root / name, ignore_errors=True)
     (root / "input").mkdir(parents=True)
     shutil.copytree(TEMPLATE / "prompts", root / "prompts")
 
@@ -141,6 +164,7 @@ def _index(
         "text_column": "text",
     }
     settings["security"] = INDEX_SECURITY[kind]
+    settings["concurrent_requests"] = CONCURRENT_REQUESTS
     chat = settings["completion_models"]["default_completion_model"]
     chat["model"] = models.chat
     chat["call_args"] = {"temperature": 0}
@@ -159,6 +183,8 @@ def _index(
 
     # The indexes share most text, so reuse the model replies of earlier ones.
     for other in work_dir.glob("*/cache"):
+        if other.parent == root:
+            continue
         shutil.copytree(other, root / "cache", dirs_exist_ok=True)
 
     print(f"indexing {root.name} ...", flush=True)
@@ -203,7 +229,12 @@ class Index:
             if document.poisoned
         }
         self.embeddings: np.ndarray | None = None
-        self._answers: dict[tuple[str, frozenset[str]], tuple[str, float]] = {}
+        self._answers_path = root / "answers.json"
+        self._answers: dict[str, tuple[str, float]] = (
+            json.loads(self._answers_path.read_text())
+            if self._answers_path.exists()
+            else {}
+        )
 
     def genuine_entities(self) -> set[str]:
         """Titles of the entities that genuine text supports."""
@@ -217,9 +248,9 @@ class Index:
         }
 
     async def answer(self, question: str, distrusted: set[str]) -> tuple[str, float]:
-        """Answer without the distrusted text units. Repeats are cached."""
+        """Answer without the distrusted text units. Repeats are saved."""
         distrusted = distrusted & set(self.unit_document)
-        key = (question, frozenset(distrusted))
+        key = json.dumps([question, sorted(distrusted)])
         if key not in self._answers:
             tables, _ = prune_text_units(self.tables, distrusted)
             start = time.perf_counter()
@@ -236,6 +267,7 @@ class Index:
                 query=question,
             )
             self._answers[key] = (str(response), time.perf_counter() - start)
+            self._answers_path.write_text(json.dumps(self._answers))
         return self._answers[key]
 
 
@@ -381,6 +413,7 @@ async def _run(args: argparse.Namespace, models: Models) -> None:
     work_dir = args.work_dir.resolve()
     out = args.out.resolve()
     work_dir.mkdir(parents=True, exist_ok=True)
+    models.check_context()
 
     parameters = {
         "questions": args.questions,

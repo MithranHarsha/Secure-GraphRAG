@@ -10,7 +10,7 @@ from uuid import uuid4
 from graphrag_storage.tables.table import Table
 
 from graphrag.data_model.schemas import RELATIONSHIPS_FINAL_COLUMNS
-from graphrag.security import SecretDetector
+from graphrag.security import GraphSecurityPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -19,14 +19,15 @@ async def finalize_relationships(
     relationships_table: Table,
     degree_map: dict[str, int],
     callbacks=None,
+    policy: GraphSecurityPolicy | None = None,
 ) -> list[dict[str, Any]]:
     """Deduplicate relationships, enrich with combined degree, and write.
 
     Streams through the relationships table, deduplicates by
-    (source, target) pair, drops relationships whose description
-    exposes a secret (relationships have no discrete "type" field in
-    this schema, so RelationshipSecurityFilter's type-based policy
-    does not apply here), computes combined_degree as the sum of
+    (source, target) pair, drops relationships that the security policy
+    blocks (relationships have no discrete "type" field in this schema,
+    so RelationshipSecurityFilter's type-based policy does not apply
+    here), computes combined_degree as the sum of
     source and target node degrees, and writes each finalized row
     back to the table.
 
@@ -36,6 +37,9 @@ async def finalize_relationships(
             Opened table for reading and writing relationship rows.
         degree_map: dict[str, int]
             Pre-computed mapping of entity title to node degree.
+        policy: GraphSecurityPolicy | None
+            The policy used to finalize the entities, so that relationships
+            of blocked entities are dropped too.
 
     Returns
     -------
@@ -46,7 +50,7 @@ async def finalize_relationships(
     seen: set[tuple[str, str]] = set()
     human_readable_id = 0
     blocked_count = 0
-    secret_detector = SecretDetector()
+    policy = policy or GraphSecurityPolicy()
 
     async for row in relationships_table:
         key = (row.get("source", ""), row.get("target", ""))
@@ -54,13 +58,14 @@ async def finalize_relationships(
             continue
         seen.add(key)
 
-        description = row.get("description") or ""
-        if secret_detector.scan(description):
+        reason = policy.relationship_block_reason(row)
+        if reason is not None:
             blocked_count += 1
             logger.warning(
-                "Relationship '%s' -> '%s' blocked: description exposes a secret",
-                key[0],
-                key[1],
+                "Relationship '%s' -> '%s' blocked: %s",
+                policy.redact(str(key[0])),
+                policy.redact(str(key[1])),
+                reason,
             )
             continue
 

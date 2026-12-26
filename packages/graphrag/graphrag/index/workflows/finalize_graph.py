@@ -7,12 +7,17 @@ import logging
 from collections import Counter
 from typing import Any
 
+import pandas as pd
 from graphrag_storage.tables.table import Table
 
 from graphrag.config.models.graph_rag_config import GraphRagConfig
 from graphrag.data_model.row_transformers import (
     transform_entity_row,
     transform_relationship_row,
+)
+from graphrag.data_model.schemas import (
+    ENTITIES_FINAL_COLUMNS,
+    RELATIONSHIPS_FINAL_COLUMNS,
 )
 from graphrag.index.operations.finalize_entities import finalize_entities
 from graphrag.index.operations.finalize_relationships import (
@@ -21,6 +26,7 @@ from graphrag.index.operations.finalize_relationships import (
 from graphrag.index.operations.snapshot_graphml import snapshot_graphml
 from graphrag.index.typing.context import PipelineRunContext
 from graphrag.index.typing.workflow import WorkflowFunctionOutput
+from graphrag.security import GraphSecurityPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +52,19 @@ async def run_workflow(
             entities_table,
             relationships_table,
             context.callbacks,
+            GraphSecurityPolicy(config.security),
         )
+
+    # Tables are only rewritten when at least one row is written. If every row
+    # was blocked, replace the unfiltered table with an empty one.
+    for name, columns in (
+        ("entities", ENTITIES_FINAL_COLUMNS),
+        ("relationships", RELATIONSHIPS_FINAL_COLUMNS),
+    ):
+        if not result[name]:
+            await context.output_table_provider.write_dataframe(
+                name, pd.DataFrame(columns=pd.Index(columns))
+            )
 
     if config.snapshots.graphml:
         rels = await context.output_table_provider.read_dataframe("relationships")
@@ -64,6 +82,7 @@ async def finalize_graph(
     entities_table: Table,
     relationships_table: Table,
     callbacks=None,
+    policy: GraphSecurityPolicy | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
     """Compute degrees and finalize entities and relationships.
 
@@ -79,6 +98,8 @@ async def finalize_graph(
         relationships_table: Table
             Opened table for reading relationships into a DataFrame
             and writing finalized relationship rows.
+        policy: GraphSecurityPolicy | None
+            The policy that decides which rows are blocked.
 
     Returns
     -------
@@ -86,18 +107,22 @@ async def finalize_graph(
             Sample rows keyed by ``"entities"`` and
             ``"relationships"``, up to 5 each.
     """
-    degree_map = await _build_degree_map(relationships_table)
+    policy = policy or GraphSecurityPolicy()
+    await _find_blocked_titles(entities_table, policy)
+    degree_map = await _build_degree_map(relationships_table, policy)
 
     entity_samples = await finalize_entities(
         entities_table,
         degree_map,
         callbacks,
+        policy,
     )
 
     relationship_samples = await finalize_relationships(
         relationships_table,
         degree_map,
         callbacks,
+        policy,
     )
 
     return {
@@ -106,14 +131,36 @@ async def finalize_graph(
     }
 
 
+async def _find_blocked_titles(
+    entities_table: Table, policy: GraphSecurityPolicy
+) -> None:
+    """Record the titles of blocked entities before any degree is computed."""
+    seen: set[str] = set()
+    async for row in entities_table:
+        title = row.get("title")
+        if not title or title in seen:
+            continue
+        seen.add(title)
+        if policy.is_blocked_type(row) or policy.entity_content_labels(row):
+            policy.blocked_titles.add(title)
+
+
 async def _build_degree_map(
     relationships_table: Table,
+    policy: GraphSecurityPolicy | None = None,
 ) -> dict[str, int]:
-    """Stream relationship rows to compute node degrees."""
+    """Stream relationship rows to compute node degrees.
+
+    Normalizes each edge to an undirected pair and deduplicates on the
+    fly. Relationships the policy blocks are not counted.
+    """
     seen: set[tuple[str, str]] = set()
     degree: Counter[str] = Counter()
 
     async for row in relationships_table:
+        if policy is not None and policy.relationship_block_reason(row):
+            continue
+
         lo, hi = sorted((row["source"], row["target"]))
 
         if (lo, hi) not in seen:

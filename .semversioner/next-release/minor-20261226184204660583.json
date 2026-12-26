@@ -1,0 +1,4 @@
+{
+  "type": "minor",
+  "description": "Fix security screening gaps in document loading, incremental updates, secret redaction and graph filtering, and add a security section to settings.yaml."
+}

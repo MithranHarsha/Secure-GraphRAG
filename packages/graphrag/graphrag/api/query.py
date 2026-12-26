@@ -51,6 +51,7 @@ from graphrag.query.indexer_adapters import (
 from graphrag.security import (
     RiskAction,
     SecretDetector,
+    SecurityConfig,
     SecurityPipeline,
     sanitize_text,
 )
@@ -64,27 +65,24 @@ from graphrag.utils.cli import redact
 # Initialize standard logger
 logger = logging.getLogger(__name__)
 
-# Shared security components for the query path. Detectors are stateless
-# and cheap to construct once per process rather than per call.
-_query_security_pipeline = SecurityPipeline()
-_response_secret_detector = SecretDetector()
 
-
-def _screen_query(query: str) -> tuple[str, str | None]:
+def _screen_query(
+    query: str, config: SecurityConfig | None = None
+) -> tuple[str, str | None]:
     """Screen a user query before it is allowed to drive retrieval.
 
     Returns the (possibly sanitized) query, and a refusal message when
     the query should be blocked outright instead of executed (e.g. an
     attempt to bypass security controls).
     """
-    result = _query_security_pipeline.scan(query, document_name="query")
+    result = SecurityPipeline(config).scan(query, document_name="query")
 
     if result.action == RiskAction.BLOCK:
         logger.warning(
             "Query blocked by security pipeline (risk=%s, findings=%d): %s",
             result.risk_level,
             len(result.findings),
-            truncate(query, 200),
+            truncate(sanitize_text(query, result.findings), 200),
         )
         return query, (
             "This query was blocked by the security pipeline because it "
@@ -111,7 +109,7 @@ async def _refusal_stream(message: str) -> AsyncGenerator[str, None]:  # noqa: R
     yield message
 
 
-def _screen_response(response: str) -> str:
+def _screen_response(response: str, config: SecurityConfig | None = None) -> str:
     """Redact any secrets that leaked into a fully generated response.
 
     Only secrets are checked here, not PII: a security-domain answer
@@ -121,7 +119,10 @@ def _screen_response(response: str) -> str:
     inside the streaming generators, since a secret could straddle a
     chunk boundary and can't be reliably redacted chunk-by-chunk.
     """
-    findings = _response_secret_detector.scan(response)
+    if config is not None and not config.enable_secret_detection:
+        return response
+
+    findings = SecretDetector().scan(response)
     if not findings:
         return response
 
@@ -192,7 +193,7 @@ async def global_search(
         callbacks=callbacks,
     ):
         full_response += chunk
-    full_response = _screen_response(full_response)
+    full_response = _screen_response(full_response, config.security)
     logger.debug("Query response: %s", truncate(full_response, 400))
     return full_response, context_data
 
@@ -231,7 +232,7 @@ def global_search_streaming(
     """
     init_loggers(config=config, verbose=verbose, filename="query.log")
 
-    query, refusal = _screen_query(query)
+    query, refusal = _screen_query(query, config.security)
     if refusal is not None:
         return _refusal_stream(refusal)
 
@@ -329,7 +330,7 @@ async def local_search(
         callbacks=callbacks,
     ):
         full_response += chunk
-    full_response = _screen_response(full_response)
+    full_response = _screen_response(full_response, config.security)
     logger.debug("Query response: %s", truncate(full_response, 400))
     return full_response, context_data
 
@@ -369,7 +370,7 @@ def local_search_streaming(
     """
     init_loggers(config=config, verbose=verbose, filename="query.log")
 
-    query, refusal = _screen_query(query)
+    query, refusal = _screen_query(query, config.security)
     if refusal is not None:
         return _refusal_stream(refusal)
 
@@ -462,7 +463,7 @@ async def drift_search(
         callbacks=callbacks,
     ):
         full_response += chunk
-    full_response = _screen_response(full_response)
+    full_response = _screen_response(full_response, config.security)
     logger.debug("Query response: %s", truncate(full_response, 400))
     return full_response, context_data
 
@@ -499,7 +500,7 @@ def drift_search_streaming(
     """
     init_loggers(config=config, verbose=verbose, filename="query.log")
 
-    query, refusal = _screen_query(query)
+    query, refusal = _screen_query(query, config.security)
     if refusal is not None:
         return _refusal_stream(refusal)
 
@@ -585,7 +586,7 @@ async def basic_search(
         callbacks=callbacks,
     ):
         full_response += chunk
-    full_response = _screen_response(full_response)
+    full_response = _screen_response(full_response, config.security)
     logger.debug("Query response: %s", truncate(full_response, 400))
     return full_response, context_data
 
@@ -613,7 +614,7 @@ def basic_search_streaming(
     """
     init_loggers(config=config, verbose=verbose, filename="query.log")
 
-    query, refusal = _screen_query(query)
+    query, refusal = _screen_query(query, config.security)
     if refusal is not None:
         return _refusal_stream(refusal)
 

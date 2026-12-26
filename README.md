@@ -34,11 +34,11 @@ flowchart LR
 | Stage | Protection |
 |---|---|
 | **Documents** | Scans for PII, secrets, and prompt injection. Cuts out the risky text and keeps the rest of the document. |
-| **Knowledge graph** | Blocks sensitive entity types such as `PASSWORD` and `API_KEY`, entities whose text contains PII or secrets, and relationships that expose a secret. |
+| **Knowledge graph** | Blocks sensitive entity types such as `PASSWORD` and `API_KEY`, entities whose text contains PII or secrets, and relationships that expose a secret or touch a blocked entity. |
 | **Queries** | Refuses critical-risk queries before they reach the LLM, and redacts high-risk ones. |
 | **Answers** | Redacts any secret that reaches the final response. |
 
-It is on by default and needs no configuration.
+It is on by default and needs no configuration. Full indexing, incremental updates, and dataframes passed to the API are all screened. To tune it, add a [`security` section](./docs/config/yaml.md#security) to `settings.yaml`.
 
 ## Results
 
@@ -73,9 +73,9 @@ Dropping every document that contains a secret throws away useful knowledge. Sec
 
 | Measurement | Result |
 |---|---|
-| Scan one document with all three detectors | 0.032 ms on average |
-| Throughput on one thread | about 31,000 scans per second |
-| Screen one query (95th percentile) | 0.019 ms |
+| Scan one document with all three detectors | 0.040 ms on average |
+| Throughput on one thread | about 25,000 scans per second |
+| Screen one query (95th percentile) | 0.021 ms |
 | Attack queries that succeeded against a live LLM | 0 of 6 |
 
 ## Get started

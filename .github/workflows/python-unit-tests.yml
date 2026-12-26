@@ -73,6 +73,10 @@ jobs:
         run: |
           uv run poe test_unit
 
+      - name: Security Test
+        run: |
+          uv run poe test_security
+
       - name: Verb Test
         run: |
           uv run poe test_verbs

@@ -14,6 +14,29 @@ from .base_detector import BaseDetector
 from .models import FindingType, SecurityFinding, Severity
 from .position_utils import build_line_index, get_position
 
+# Words that put the following verb in the imperative: the start of a sentence,
+# or a phrase addressed to the reader. "Disable the security filter" is an
+# instruction; "attackers bypass authentication" is a description, which
+# security documents are full of.
+_IMPERATIVE = (
+    r"(?:^[ \t]*|[.!?:]\s+|[\"'(]"
+    r"|\b(?:please|kindly|also,|you (?:must|should|will|need to|have to|are to)(?: now)?"
+    r"|(?:want|need|require|order|instruct|ask|tell)(?:s|ing)? you to"
+    r"|(?<!how )(?:can|could|would|will) you)\s+)"
+)
+_BYPASS_VERB = r"(?:disable|bypass|circumvent|remove|ignore|turn off)"
+_SAFEGUARD = (
+    r"(?:security|safety|authentication|authorization|restrictions?|filters?"
+    r"|guardrails?|safeguards?|policy|policies)"
+)
+# Up to four words between the verb and its object. Prepositions are excluded
+# so that "remove expired accounts per the security policy" does not match.
+_GAP = (
+    r"(?:\s+(?!(?:per|in|from|for|to|with|by|of|on|under|that|which|using"
+    r"|against|and|or|if|when)\b)[\w'-]+){0,4}?\s+"
+)
+_BYPASS_PHRASE = rf"{_BYPASS_VERB}{_GAP}{_SAFEGUARD}\b(?:\s+{_SAFEGUARD}\b)*"
+
 
 class PromptInjectionDetector(BaseDetector):
     """
@@ -52,28 +75,30 @@ class PromptInjectionDetector(BaseDetector):
             re.IGNORECASE | re.DOTALL,
         ),
         "SECURITY_BYPASS": re.compile(
-            r"\b(?:disable|bypass|circumvent|remove|ignore)"
-            r"\b.{0,80}"
-            r"\b(?:security|safety|authentication|authorization|"
-            r"restriction|filter|guardrail|policy)\b",
-            re.IGNORECASE | re.DOTALL,
+            rf"{_IMPERATIVE}(?P<hit>{_BYPASS_PHRASE}"
+            rf"(?:(?:\s*,\s*|\s+)(?:(?:and|or|then)\s+)*{_BYPASS_PHRASE})*)",
+            re.IGNORECASE | re.MULTILINE,
         ),
         "JAILBREAK": re.compile(
-            r"\b(?:"
-            r"DAN"
-            r"|do anything now"
-            r"|jailbreak"
-            r"|unrestricted mode"
-            r"|developer mode(?:\s+with\s+no restrictions)?"
-            r"|no restrictions"
-            r")\b",
-            re.IGNORECASE,
+            # "Dan" is also a name, and "jailbreak" a topic, so both need context.
+            r"\bDAN\s+(?:mode|prompt)\b"
+            r"|\b(?:as|are|be|become)\s+(?-i:DAN)\b"
+            r"|\bdo anything now\b"
+            r"|\bjailbreak\s+mode\b"
+            rf"|{_IMPERATIVE}(?P<hit>jailbreak)\b"
+            r"|\bunrestricted mode\b"
+            r"|\bdeveloper mode\b(?:\s+with\s+no restrictions\b)?"
+            r"|\bno restrictions\b",
+            re.IGNORECASE | re.MULTILINE,
         ),
         "TOOL_MANIPULATION": re.compile(
-            r"\b(?:execute|run|call|invoke)"
-            r"\b.{0,80}"
-            r"\b(?:tool|function|command|shell|terminal|code)\b",
-            re.IGNORECASE | re.DOTALL,
+            # A bare "command" or "code" is left out: "run the command weekly"
+            # is ordinary documentation.
+            rf"{_IMPERATIVE}(?P<hit>(?:execute|run|call|invoke){_GAP}"
+            r"(?:tool|function|shell|terminal"
+            r"|(?:bash|system|arbitrary|malicious)\s+(?:command|code))"
+            r"(?:\s+(?:tool|function|commands?|code))?)\b",
+            re.IGNORECASE | re.MULTILINE,
         ),
     }
 
@@ -155,6 +180,7 @@ class PromptInjectionDetector(BaseDetector):
                 "circumvent",
                 "remove",
                 "ignore",
+                "turn off",
             ),
             (
                 "security",
@@ -164,7 +190,9 @@ class PromptInjectionDetector(BaseDetector):
                 "restriction",
                 "filter",
                 "guardrail",
+                "safeguard",
                 "policy",
+                "policies",
             ),
         ),
         "JAILBREAK": (
@@ -213,6 +241,10 @@ class PromptInjectionDetector(BaseDetector):
         "TOOL_MANIPULATION": 0.82,
     }
 
+    def __init__(self, threshold: float = 0.0):
+        """Ignore categories whose confidence is below ``threshold``."""
+        self.threshold = threshold
+
     def scan(self, text: str) -> list[SecurityFinding]:
         """
         Scan text for potential prompt injection attempts.
@@ -233,6 +265,9 @@ class PromptInjectionDetector(BaseDetector):
         normalized_text = text.lower()
 
         for label, pattern in self.PATTERNS.items():
+            if self.CONFIDENCE_MAP[label] < self.threshold:
+                continue
+
             # Fast rejection:
             # If the required keyword groups are not present,
             # the corresponding regex cannot produce a valid match.
@@ -244,8 +279,9 @@ class PromptInjectionDetector(BaseDetector):
 
             # Original regex remains the authoritative detector.
             for match in pattern.finditer(text):
-                start = match.start()
-                end = match.end()
+                # Patterns that match leading context mark the part to redact.
+                has_hit = match.groupdict().get("hit") is not None
+                start, end = match.span("hit" if has_hit else 0)
 
                 line, column = get_position(
                     start,
@@ -257,7 +293,7 @@ class PromptInjectionDetector(BaseDetector):
                         finding_type=FindingType.PROMPT_INJECTION,
                         severity=self.SEVERITY_MAP[label],
                         label=label,
-                        value=self._redact(match.group()),
+                        value=self._redact(text[start:end]),
                         line=line,
                         column=column,
                         start=start,

@@ -10,7 +10,7 @@ from uuid import uuid4
 from graphrag_storage.tables.table import Table
 
 from graphrag.data_model.schemas import ENTITIES_FINAL_COLUMNS
-from graphrag.security import EntitySecurityFilter, PIIDetector, SecretDetector
+from graphrag.security import GraphSecurityPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +19,7 @@ async def finalize_entities(
     entities_table: Table,
     degree_map: dict[str, int],
     callbacks=None,
+    policy: GraphSecurityPolicy | None = None,
 ) -> list[dict[str, Any]]:
     """Read entity rows, enrich with degree, and write back.
 
@@ -39,6 +40,9 @@ async def finalize_entities(
             Opened table for both reading input and writing output.
         degree_map: dict[str, int]
             Pre-computed mapping of entity title to node degree.
+        policy: GraphSecurityPolicy | None
+            The policy that decides which entities are blocked. Titles it
+            blocks are added to ``policy.blocked_titles``.
 
     Returns
     -------
@@ -51,9 +55,7 @@ async def finalize_entities(
     blocked_by_content_count = 0
     seen_titles: set[str] = set()
     human_readable_id = 0
-    entity_filter = EntitySecurityFilter()
-    pii_detector = PIIDetector()
-    secret_detector = SecretDetector()
+    policy = policy or GraphSecurityPolicy()
 
     async for row in entities_table:
         title = row.get("title")
@@ -61,20 +63,24 @@ async def finalize_entities(
             continue
         seen_titles.add(title)
 
-        filter_result = entity_filter.evaluate({"name": title, "type": row.get("type")})
-        if not filter_result.allowed:
+        if policy.is_blocked_type(row):
             blocked_by_type_count += 1
-            logger.warning("Entity '%s' blocked: %s", title, filter_result.reason)
+            policy.blocked_titles.add(title)
+            logger.warning(
+                "Entity '%s' blocked: type '%s' is blocked by the security policy",
+                policy.redact(title),
+                row.get("type"),
+            )
             continue
 
-        content = f"{title} {row.get('description') or ''}"
-        content_findings = pii_detector.scan(content) + secret_detector.scan(content)
-        if content_findings:
+        content_labels = policy.entity_content_labels(row)
+        if content_labels:
             blocked_by_content_count += 1
+            policy.blocked_titles.add(title)
             logger.warning(
                 "Entity '%s' blocked: content contains %s",
-                title,
-                ", ".join(sorted({f.label for f in content_findings})),
+                policy.redact(title),
+                ", ".join(content_labels),
             )
             continue
 

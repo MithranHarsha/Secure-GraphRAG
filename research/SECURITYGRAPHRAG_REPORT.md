@@ -102,6 +102,16 @@ Concretely, in the code:
 
 **Configuration**: `SecurityConfig` is the `security` section of `settings.yaml`, covering the detector switches, the injection confidence threshold, blocked entity labels, and size limits.
 
+**Trust scoring for local search** (`graphrag/security/trust.py`, off by default): a defense against a few false documents that try to change the answers. It is implemented and tested, but no results are reported yet.
+
+- *Text units are scored, not nodes.* GraphRAG merges what several documents say about an entity into one description, so one false document can contaminate a good node. The text units behind a node are scored first. Nodes with no trusted support are dropped, nodes with mixed support get a new description quoted from the trusted text, and community reports that blend in distrusted text are left out.
+- *Four signals* are added as weighted log-odds: the source's configured reliability; whether the detectors found prompt injection; how many independent sources state the same relationship; and whether better supported text contradicts it.
+- *Independent sources are counted, not documents.* Documents from one source, or that nearly repeat each other, count once.
+
+Known limits: contradictions are found by comparing words, so two true facts of the same form can look like a contradiction, and a contradiction in different words is missed. When equally reliable sources disagree, the score cannot tell which is right. Reworded false documents under different source names still count as independent. An attacker could also contradict true text to lower its score, though a listed source outweighs several unlisted ones.
+
+Poisoning of GraphRAG has been studied before, including "GraphRAG under Fire" (arXiv:2501.14050), "A Few Words Can Distort Graphs" (arXiv:2508.04276), KEPo (arXiv:2603.11501), and LogicPoison (arXiv:2604.02954). `benchmarks/evaluation/trust_eval.py` compares plain GraphRAG, the default security layer, a simplified TrustRAG-style filter (arXiv:2501.00879), and trust scoring with each signal removed in turn, on HotpotQA questions with planted false passages. Weights are tuned on separate questions from the ones reported.
+
 ## 6. Optimization
 
 Each detector's `scan()` runs a cheap pre-filter (plain substring/keyword checks) before its regex, skipping categories whose required keywords or literal prefixes are entirely absent from the text. A combined-pipeline microbenchmark (`benchmarks/baseline/security_baseline.py`, Phase 4.1) and its P95 extension (`benchmarks/evaluation/performance_eval.py`, Phase 7) measure the result: **mean 0.040 ms, P95 0.047 ms** per combined (PII+Secret+PromptInjection) scan of a representative multi-finding document, **~25,000 scans/second** single-threaded throughput.

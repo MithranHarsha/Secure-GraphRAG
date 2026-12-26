@@ -13,6 +13,7 @@ from graphrag_input.text_document import TextDocument
 from graphrag_storage.tables.table_provider import TableProvider
 
 from graphrag.config.models.graph_rag_config import GraphRagConfig
+from graphrag.data_model.schemas import SECURITY_FINDINGS
 from graphrag.index.typing.context import PipelineRunContext
 from graphrag.index.typing.workflow import WorkflowFunctionOutput
 from graphrag.index.update.incremental_index import get_delta_docs
@@ -69,7 +70,11 @@ async def load_update_documents(
 
     # Naming the columns keeps the frame usable when no documents are left.
     input_documents = pd.DataFrame(
-        rows, columns=pd.Index([field.name for field in fields(TextDocument)])
+        rows,
+        columns=pd.Index([
+            *(field.name for field in fields(TextDocument)),
+            SECURITY_FINDINGS,
+        ]),
     )
     input_documents["human_readable_id"] = input_documents.index
     if "raw_data" not in input_documents.columns:

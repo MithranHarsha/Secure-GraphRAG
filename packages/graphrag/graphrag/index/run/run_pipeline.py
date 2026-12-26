@@ -208,4 +208,5 @@ def _screen_dataframe(
     for column in ("title", "text", "raw_data"):
         if column in kept.columns:
             kept[column] = [row[column] for row in rows]
+    kept["security_findings"] = [row.get("security_findings") for row in rows]
     return kept

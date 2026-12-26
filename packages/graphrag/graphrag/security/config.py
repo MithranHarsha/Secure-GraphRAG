@@ -3,6 +3,60 @@
 from pydantic import BaseModel, Field
 
 
+class TrustConfig(BaseModel):
+    """Configuration for trust scoring in local search.
+
+    A signal's weight says how strongly it moves the score. 0 turns it off.
+    """
+
+    enabled: bool = Field(
+        description="Whether local search ignores text with a low trust score.",
+        default=False,
+    )
+    threshold: float = Field(
+        description="Text units that score below this are ignored. 0.5 is neutral.",
+        default=0.4,
+        ge=0,
+        le=1,
+    )
+    source_field: str | None = Field(
+        description="The input column that names a document's source. By default, each file is its own source.",
+        default=None,
+    )
+    source_reliability: dict[str, float] = Field(
+        description="How reliable each known source is, from 0 to 1.",
+        default={},
+    )
+    default_source_reliability: float = Field(
+        description="The reliability of sources that are not listed. 0.5 is neutral.",
+        default=0.5,
+        ge=0,
+        le=1,
+    )
+    duplicate_similarity: float = Field(
+        description="Text units that share this fraction of their words count as one source.",
+        default=0.6,
+        ge=0,
+        le=1,
+    )
+    source_weight: float = Field(
+        description="The weight of source reliability.", default=1.0, ge=0
+    )
+    risk_weight: float = Field(
+        description="The weight of prompt injection findings.", default=1.0, ge=0
+    )
+    corroboration_weight: float = Field(
+        description="The weight of agreement between independent sources.",
+        default=1.0,
+        ge=0,
+    )
+    consistency_weight: float = Field(
+        description="The weight of contradictions with better supported text.",
+        default=1.0,
+        ge=0,
+    )
+
+
 class SecurityConfig(BaseModel):
     """Configuration section for security screening.
 
@@ -54,4 +108,8 @@ class SecurityConfig(BaseModel):
             "SESSION_ID",
             "ACCESS_KEY",
         ],
+    )
+    trust: TrustConfig = Field(
+        description="Trust scoring for local search.",
+        default=TrustConfig(),
     )

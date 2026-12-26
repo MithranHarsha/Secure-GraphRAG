@@ -65,6 +65,7 @@ N_TOKENS = "n_tokens"
 
 CREATION_DATE = "creation_date"
 RAW_DATA = "raw_data"
+SECURITY_FINDINGS = "security_findings"
 
 # the following lists define the final content and ordering of columns in the data model parquet outputs
 ENTITIES_FINAL_COLUMNS = [
@@ -156,4 +157,5 @@ DOCUMENTS_FINAL_COLUMNS = [
     TEXT_UNIT_IDS,
     CREATION_DATE,
     RAW_DATA,
+    SECURITY_FINDINGS,
 ]

@@ -49,10 +49,12 @@ from graphrag.query.indexer_adapters import (
     read_indexer_text_units,
 )
 from graphrag.security import (
+    LocalSearchTables,
     RiskAction,
     SecretDetector,
     SecurityConfig,
     SecurityPipeline,
+    apply_trust,
     sanitize_text,
 )
 from graphrag.utils.api import (
@@ -280,6 +282,7 @@ async def local_search(
     query: str,
     callbacks: list[QueryCallbacks] | None = None,
     verbose: bool = False,
+    documents: pd.DataFrame | None = None,
 ) -> tuple[
     str | dict[str, Any] | list[dict[str, Any]],
     str | list[pd.DataFrame] | dict[str, pd.DataFrame],
@@ -296,6 +299,7 @@ async def local_search(
     - community_level (int): The community level to search at.
     - response_type (str): The response type to return.
     - query (str): The user query to search for.
+    - documents (pd.DataFrame): A DataFrame containing the final documents (from documents.parquet). Only used by trust scoring, to find the source of each text unit.
 
     Returns
     -------
@@ -328,6 +332,7 @@ async def local_search(
         response_type=response_type,
         query=query,
         callbacks=callbacks,
+        documents=documents,
     ):
         full_response += chunk
     full_response = _screen_response(full_response, config.security)
@@ -349,6 +354,7 @@ def local_search_streaming(
     query: str,
     callbacks: list[QueryCallbacks] | None = None,
     verbose: bool = False,
+    documents: pd.DataFrame | None = None,
 ) -> AsyncGenerator:
     """Perform a local search and return the context data and response via a generator.
 
@@ -363,6 +369,7 @@ def local_search_streaming(
     - community_level (int): The community level to search at.
     - response_type (str): The response type to return.
     - query (str): The user query to search for.
+    - documents (pd.DataFrame): A DataFrame containing the final documents (from documents.parquet). Only used by trust scoring, to find the source of each text unit.
 
     Returns
     -------
@@ -373,6 +380,25 @@ def local_search_streaming(
     query, refusal = _screen_query(query, config.security)
     if refusal is not None:
         return _refusal_stream(refusal)
+
+    if config.security.trust.enabled:
+        tables = apply_trust(
+            LocalSearchTables(
+                entities=entities,
+                relationships=relationships,
+                text_units=text_units,
+                communities=communities,
+                community_reports=community_reports,
+                covariates=covariates,
+            ),
+            documents,
+            config.security,
+        )
+        entities = tables.entities
+        relationships = tables.relationships
+        text_units = tables.text_units
+        community_reports = tables.community_reports
+        covariates = tables.covariates
 
     msg = f"Vector Store Args: {redact(config.vector_store.model_dump())}"
     logger.debug(msg)

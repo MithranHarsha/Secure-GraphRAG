@@ -131,6 +131,24 @@ This is a research prototype, tested on a small set of documents and attacks wri
 - Redact email addresses in documents. They are currently detected and logged, but can still appear in answers.
 - Screen streaming responses. Only complete responses are screened today.
 - Test on larger, public security benchmarks.
+- Measure trust scoring (below) at a useful scale.
+
+### Experimental: trust scoring against false documents
+
+An attacker who can add a few false documents may change the answers. Local search can score how far to trust each piece of text, ignore what scores low, and rebuild the graph nodes it contaminated. The score uses the source's reliability, prompt injection findings, agreement between independent sources, and contradictions.
+
+It is off by default, and its effect has not been measured at a useful scale yet. To try it, name the input column that holds each document's source:
+
+```yaml
+security:
+  trust:
+    enabled: true
+    source_field: publisher
+    source_reliability:
+      our-wiki: 0.9
+```
+
+`python -m benchmarks.evaluation.trust_eval --work-dir <dir>` runs the attack against plain GraphRAG and three defenses. See the [settings](./docs/config/yaml.md#security).
 
 ## Built on Microsoft GraphRAG
 

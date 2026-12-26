@@ -1,0 +1,4 @@
+{
+  "type": "minor",
+  "description": "Add experimental trust scoring to local search and a corpus poisoning benchmark."
+}

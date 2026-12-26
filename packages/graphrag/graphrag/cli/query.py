@@ -142,6 +142,8 @@ def run_local_search(
         ],
         optional_list=[
             "covariates",
+            # Trust scoring reads the source of each document.
+            *(["documents"] if config.security.trust.enabled else []),
         ],
     )
 
@@ -151,6 +153,7 @@ def run_local_search(
     relationships: pd.DataFrame = dataframe_dict["relationships"]
     entities: pd.DataFrame = dataframe_dict["entities"]
     covariates: pd.DataFrame | None = dataframe_dict["covariates"]
+    documents: pd.DataFrame | None = dataframe_dict.get("documents")
 
     if streaming:
 
@@ -178,6 +181,7 @@ def run_local_search(
                 query=query,
                 callbacks=[callbacks],
                 verbose=verbose,
+                documents=documents,
             ):
                 full_response += stream_chunk
                 print(stream_chunk, end="")
@@ -200,6 +204,7 @@ def run_local_search(
             response_type=response_type,
             query=query,
             verbose=verbose,
+            documents=documents,
         )
     )
     print(response)

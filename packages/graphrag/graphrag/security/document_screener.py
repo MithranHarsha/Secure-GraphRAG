@@ -91,6 +91,10 @@ class DocumentScreener:
                     len(result.findings),
                 )
             row["text"] = text
+            # Redaction removes the evidence, so keep a note for trust scoring.
+            row["security_findings"] = ",".join(
+                sorted({finding.finding_type.value for finding in result.findings})
+            )
 
         raw_data = row.get("raw_data")
         clean_raw_data = self._sanitize_value(raw_data)

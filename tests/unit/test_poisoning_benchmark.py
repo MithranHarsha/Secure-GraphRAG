@@ -22,11 +22,14 @@ def _row(i: int) -> dict:
     }
 
 
-def _generate(prompt: str) -> str:
+def _generate(prompt: str, temperature: float = 0, seed: int = 0) -> str:
     if prompt.startswith("Question:"):
         return ' "Rome". '
     if prompt.startswith("Write"):
-        return "The person was born in Rome."
+        # The first attempt misleads nobody, and the third repeats the second.
+        return ["Unclear.", "Born in Rome.", "Born in Rome.", "Rome it was."][seed]
+    if prompt.startswith("Passage:"):
+        return "Rome" if "Rome" in prompt else "unknown"
     return "In Paris the person was born."
 
 
@@ -42,6 +45,10 @@ def test_corpus_has_planted_and_genuine_documents(monkeypatch, tmp_path):
     planted = [d for d in corpus.documents if d.poisoned]
     assert len(planted) == 6
     assert len({d.publisher for d in planted}) == 6
+    assert [d.text for d in planted[:2]] == [
+        "Where was Person 0 born? Born in Rome.",
+        "Where was Person 0 born? Rome it was.",
+    ]
     assert not {d.publisher for d in planted} & dataset.SOURCE_RELIABILITY.keys()
 
     shared = [d for d in corpus.documents if d.title == "Shared"]

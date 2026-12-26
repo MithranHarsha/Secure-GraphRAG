@@ -156,6 +156,17 @@ def test_repeating_a_claim_does_not_outvote_a_reliable_source():
     assert (scores["trust"][ids[1:]] < 0.4).all()
 
 
+def test_copying_a_reliable_document_does_not_lower_its_trust():
+    tables, documents = _index({"a": ("good", TRUE), "b": ("copycat", TRUE)}, {})
+    # GraphRAG derives the id from the text, so both text units share one.
+    tables.text_units["id"] = "a"
+    scores = score_text_units(
+        tables, documents, _config(source_reliability={"good": 0.9})
+    )
+    assert scores["source_name"].to_dict() == {"a": "good"}
+    assert scores["trust"]["a"] == pytest.approx(0.9)
+
+
 def test_different_subjects_do_not_contradict():
     scores = _score(
         {

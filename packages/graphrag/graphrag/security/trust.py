@@ -168,23 +168,27 @@ def score_text_units(
     Returns a frame indexed by text unit id, with the source, one column per
     signal, and the combined ``trust``.
     """
-    unit_ids = [str(unit_id) for unit_id in tables.text_units["id"]]
-    texts = dict(zip(unit_ids, tables.text_units["text"].fillna(""), strict=True))
+    all_ids = [str(unit_id) for unit_id in tables.text_units["id"]]
+    texts = dict(zip(all_ids, tables.text_units["text"].fillna(""), strict=True))
+    unit_ids = list(texts)
     titles_by_unit, units_by_title = _entity_links(tables.entities, texts)
 
     sources, flagged_documents = _document_info(documents, config)
-    unit_documents = dict(
-        zip(unit_ids, tables.text_units["document_id"].astype(str), strict=True)
-    )
-    source = {
-        unit_id: sources.get(document_id, document_id)
-        for unit_id, document_id in unit_documents.items()
-    }
     listed = {name.casefold(): r for name, r in config.source_reliability.items()}
-    reliability = {
-        unit_id: listed.get(name.casefold(), config.default_source_reliability)
-        for unit_id, name in source.items()
-    }
+    unit_documents: dict[str, str] = {}
+    source: dict[str, str] = {}
+    reliability: dict[str, float] = {}
+    for unit_id, document_id in zip(
+        all_ids, tables.text_units["document_id"].astype(str), strict=True
+    ):
+        name = sources.get(document_id, document_id)
+        value = listed.get(name.casefold(), config.default_source_reliability)
+        # Identical text has one id, even in several documents. It is as good as
+        # its best source, or copying a document would take away its standing.
+        if unit_id not in source or value > reliability[unit_id]:
+            unit_documents[unit_id] = document_id
+            source[unit_id] = name
+            reliability[unit_id] = value
 
     detector = PromptInjectionDetector()
     risk = {

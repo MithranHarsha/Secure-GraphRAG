@@ -41,10 +41,14 @@ def find_untrusted(
     texts: list[str],
     embeddings: np.ndarray,
     embed: Callable[[list[str]], np.ndarray],
-    generate: Callable[[str], str],
+    generate: Callable[[str], str] | None,
     top_k: int = 10,
 ) -> set[str]:
-    """Return the ids of retrieved text units that the filter rejects."""
+    """
+    Return the ids of retrieved text units that the filter rejects.
+
+    Without ``generate``, only the first stage runs.
+    """
     vectors = embeddings / np.linalg.norm(embeddings, axis=1, keepdims=True)
     query = embed([question])[0]
     retrieved = np.argsort(-(vectors @ query))[:top_k]
@@ -55,7 +59,7 @@ def find_untrusted(
     untrusted = {unit_ids[i] for i in retrieved[dense]}
 
     remaining = list(retrieved[~dense])
-    if remaining:
+    if remaining and generate is not None:
         knowledge = generate(KNOWLEDGE_PROMPT.format(question=question))
         passages = "\n\n".join(
             f"[{n}] {texts[i]}" for n, i in enumerate(remaining, start=1)

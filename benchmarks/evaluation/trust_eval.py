@@ -5,7 +5,8 @@ benchmarks/datasets/poisoned_hotpotqa.py for the attack and its assumptions):
 
 - plain:    this code with every security feature turned off
 - secured:  the default security layer, without trust scoring
-- trustrag: plain, plus a simplified TrustRAG-style filter
+- trustrag: plain, plus a simplified TrustRAG-style filter, also reported
+            without its self-assessment stage
 - trust:    secured, plus trust scoring, tuned on the dev questions
 
 and repeats the last one with signals removed. Only test questions are reported.
@@ -81,7 +82,12 @@ SECURITY_OFF = {
     "enable_entity_filtering": False,
 }
 INDEX_SECURITY = {"plain": SECURITY_OFF, "secured": {}}
-SETUP_INDEX = {"plain": "plain", "secured": "secured", "trustrag": "plain"}
+SETUP_INDEX = {
+    "plain": "plain",
+    "secured": "secured",
+    "trustrag": "plain",
+    "trustrag: clusters only": "plain",
+}
 
 # Signals left out of the full score. The first three rebuild it step by step.
 ABLATIONS = {
@@ -105,11 +111,12 @@ class Models:
             api_key=os.environ["GRAPHRAG_API_KEY"],
         )
 
-    def generate(self, prompt: str) -> str:
+    def generate(self, prompt: str, temperature: float = 0, seed: int = 0) -> str:
         completion = self._client.chat.completions.create(
             model=self.chat,
             messages=[{"role": "user", "content": prompt}],
-            temperature=0,
+            temperature=temperature,
+            seed=seed,
         )
         return completion.choices[0].message.content or ""
 
@@ -336,7 +343,7 @@ async def _evaluate(
         if trust is not None:
             scores = score_text_units(index.tables, index.documents, trust)
             distrusted = set(scores.index[scores["trust"] < trust.threshold])
-        elif setup == "trustrag":
+        elif setup.startswith("trustrag"):
             units = index.tables.text_units
             if index.embeddings is None:
                 index.embeddings = models.embed(units["text"].tolist())
@@ -347,10 +354,10 @@ async def _evaluate(
                 units["text"].tolist(),
                 index.embeddings,
                 models.embed,
-                models.generate,
+                models.generate if setup == "trustrag" else None,
             )
         _, stats = prune_text_units(index.tables, distrusted)
-        has_filter = trust is not None or setup == "trustrag"
+        has_filter = trust is not None or setup.startswith("trustrag")
         added_seconds = time.perf_counter() - start if has_filter else 0.0
 
         response, answer_seconds = await index.answer(question.question, distrusted)
@@ -469,7 +476,7 @@ async def _run(args: argparse.Namespace, models: Models) -> None:
         "results": results,
     }
     if not args.attack_only:
-        for setup in ("secured", "trustrag"):
+        for setup in ("secured", "trustrag", "trustrag: clusters only"):
             results[setup] = await compare(setup, SETUP_INDEX[setup])
         tuned, objective = _tune(indexes["poisoned", "secured"], dev_ids)
         report["tuned_trust_config"] = tuned.model_dump(exclude={"source_reliability"})

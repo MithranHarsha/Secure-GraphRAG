@@ -127,6 +127,18 @@ A first check of this claim used the real index of an unfinished benchmark run: 
 
 "Perfect" means the scores were told which text was planted. The zeros in the first row follow from the design; the finding is how much the two node-level alternatives cost. The lower half shows the present weakness: **the trust score recognized only 4 of the 60 planted passages**, though it removed no genuine ones. Its word-level contradiction check misses most false passages, because they rarely repeat the form of the true sentence. Removing false text works. Finding it by comparing words does not, which is why the model check was added afterwards. The model check is not part of this table.
 
+**The model check** was then tested on the same index, with three prompts and two models. The prompt was chosen on the 10 tuning questions, where the one now used was the only one to find planted passages without removing genuine ones. On the other 20 questions:
+
+| Contradictions found by | Planted passages removed (of 40) | Genuine passages removed (of 100) |
+|---|---|---|
+| Comparing words | 4 | 0 |
+| `llama3.1:8b`, prompt now used | 14 | 1 |
+| `qwen2.5:7b`, prompt now used | 8 | 1 |
+| `llama3.1:8b`, asked to find one conflicting fact | 31 | 43 |
+| `qwen2.5:7b`, asked to find one conflicting fact | 26 | 22 |
+
+The check helps, but **still misses about two thirds of the planted passages**, and it did worse on the tuning questions (3 of 20 with `llama3.1:8b`, none with `qwen2.5:7b`). Part of the gap cannot be closed by a better prompt: only 35 of the 60 planted passages are compared with reliable text about the same question. For the rest, the fact they contradict is missing from the reliable sources or was not among the 3 texts chosen. This is a small sample from one index, so the exact shares are uncertain.
+
 **How this differs from earlier work.** Poisoning of GraphRAG is not new, and this work does not propose a new attack:
 
 | Work | What it contributes | Difference here |

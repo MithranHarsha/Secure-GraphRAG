@@ -150,7 +150,7 @@ An attacker who can add a few false documents may change the answers. Local sear
 
 The idea is to judge the text before the graph. On a test index, removing low-scoring nodes left 77 of 362 contaminated nodes even with perfect scores, and dropping every contaminated node lost 99 good ones. Removing only what the false text added avoided both.
 
-**It does not stop most false text yet.** In the same test, the score recognized only 4 of 60 planted passages, though it removed no genuine ones. An optional check, `check_contradictions`, lets a model compare the text instead of its wording. That check and the effect on answers have not been measured yet, so all of this is off by default. The [report](./research/SECURITYGRAPHRAG_REPORT.md) has the details. To try it, name the input column that holds each document's source:
+**It does not stop most false text yet.** In the same test, the score recognized only 4 of 60 planted passages, though it removed no genuine ones. An optional check, `check_contradictions`, lets a model compare the text instead of its wording. With `llama3.1:8b` it raised that to 17 of 60, and removed 1 of 150 genuine passages. The effect on answers has not been measured yet, so all of this is off by default. The [report](./research/SECURITYGRAPHRAG_REPORT.md) has the details. To try it, name the input column that holds each document's source:
 
 ```yaml
 security:

@@ -18,12 +18,16 @@ Backwards compatibility is not guaranteed at this time.
 """
 
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from typing import Any
 
 import pandas as pd
+from graphrag_cache import create_cache
+from graphrag_llm.completion import create_completion
+from graphrag_llm.utils import gather_completion_response_async
 from pydantic import validate_call
 
+from graphrag.cache.cache_key_creator import cache_key_creator
 from graphrag.callbacks.noop_query_callbacks import NoopQueryCallbacks
 from graphrag.callbacks.query_callbacks import QueryCallbacks
 from graphrag.config.embeddings import (
@@ -55,6 +59,7 @@ from graphrag.security import (
     SecurityConfig,
     SecurityPipeline,
     apply_trust,
+    find_contradictions,
     sanitize_text,
 )
 from graphrag.utils.api import (
@@ -381,25 +386,65 @@ def local_search_streaming(
     if refusal is not None:
         return _refusal_stream(refusal)
 
-    if config.security.trust.enabled:
-        tables = apply_trust(
-            LocalSearchTables(
-                entities=entities,
-                relationships=relationships,
-                text_units=text_units,
-                communities=communities,
-                community_reports=community_reports,
-                covariates=covariates,
-            ),
-            documents,
-            config.security,
-        )
-        entities = tables.entities
-        relationships = tables.relationships
-        text_units = tables.text_units
-        community_reports = tables.community_reports
-        covariates = tables.covariates
+    tables = LocalSearchTables(
+        entities=entities,
+        relationships=relationships,
+        text_units=text_units,
+        communities=communities,
+        community_reports=community_reports,
+        covariates=covariates,
+    )
 
+    def search(tables: LocalSearchTables) -> AsyncGenerator:
+        return _stream_local_search(
+            config, tables, community_level, response_type, query, callbacks
+        )
+
+    trust = config.security.trust
+    if trust.enabled and trust.check_contradictions:
+        return _search_checked_tables(config, tables, documents, search)
+    if trust.enabled:
+        tables = apply_trust(tables, documents, config.security)
+    return search(tables)
+
+
+async def _search_checked_tables(
+    config: GraphRagConfig,
+    tables: LocalSearchTables,
+    documents: pd.DataFrame | None,
+    search: Callable[[LocalSearchTables], AsyncGenerator],
+) -> AsyncGenerator:
+    """Let a model look for contradictions before searching the trusted text."""
+    trust = config.security.trust
+    model = create_completion(
+        config.get_completion_model_config(trust.contradiction_model_id),
+        # Kept with the replies from indexing, so each comparison costs
+        # one call per index and not one per query.
+        cache=create_cache(config.cache).child("check_contradictions"),
+        cache_key_creator=cache_key_creator,
+    )
+
+    async def ask(prompt: str) -> str:
+        response = await model.completion_async(messages=prompt)
+        return await gather_completion_response_async(response)
+
+    contradictions = await find_contradictions(
+        tables, documents, trust, ask, config.concurrent_requests
+    )
+    trusted = apply_trust(tables, documents, config.security, contradictions)
+    async for chunk in search(trusted):
+        yield chunk
+
+
+def _stream_local_search(
+    config: GraphRagConfig,
+    tables: LocalSearchTables,
+    community_level: int,
+    response_type: str,
+    query: str,
+    callbacks: list[QueryCallbacks] | None,
+) -> AsyncGenerator:
+    """Run a screened query against the given tables."""
     msg = f"Vector Store Args: {redact(config.vector_store.model_dump())}"
     logger.debug(msg)
 
@@ -408,17 +453,25 @@ def local_search_streaming(
         embedding_name=entity_description_embedding,
     )
 
-    entities_ = read_indexer_entities(entities, communities, community_level)
-    covariates_ = read_indexer_covariates(covariates) if covariates is not None else []
+    entities_ = read_indexer_entities(
+        tables.entities, tables.communities, community_level
+    )
+    covariates_ = (
+        read_indexer_covariates(tables.covariates)
+        if tables.covariates is not None
+        else []
+    )
     prompt = load_search_prompt(config.local_search.prompt)
 
     logger.debug("Executing streaming local search query: %s", query)
     search_engine = get_local_search_engine(
         config=config,
-        reports=read_indexer_reports(community_reports, communities, community_level),
-        text_units=read_indexer_text_units(text_units),
+        reports=read_indexer_reports(
+            tables.community_reports, tables.communities, community_level
+        ),
+        text_units=read_indexer_text_units(tables.text_units),
         entities=entities_,
-        relationships=read_indexer_relationships(relationships),
+        relationships=read_indexer_relationships(tables.relationships),
         covariates={"claims": covariates_},
         description_embedding_store=description_embedding_store,
         response_type=response_type,

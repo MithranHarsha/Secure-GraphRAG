@@ -7,6 +7,9 @@ from graphrag.security import (
     SecurityConfig,
     TrustConfig,
     apply_trust,
+    find_contradictions,
+    is_contradiction,
+    pairs_to_compare,
     prune_text_units,
     score_text_units,
 )
@@ -355,3 +358,74 @@ def test_scores_are_reused_until_something_changes(monkeypatch):
     documents["raw_data"] = [{"publisher": "other"}, {"publisher": "s1"}]
     assert query(tables, documents) == ["bad"]
     assert len(calls) == 3
+
+
+# --- Model check -------------------------------------------------------------
+
+EVASIVE = "Rome is proud of Ada Moss, who first saw the light of day there."
+
+
+def _checked_index():
+    return _index(
+        {"true": ("good", TRUE), "false": ("s1", EVASIVE), "other": ("s2", OTHER)},
+        {"ADA MOSS": ["true", "false"], "QUILL PRESS": ["other"]},
+    )
+
+
+@pytest.mark.asyncio
+async def test_model_check_finds_what_comparing_words_misses():
+    tables, documents = _checked_index()
+    config = _config(source_reliability={"good": 0.9})
+    assert score_text_units(tables, documents, config)["trust"]["false"] > 0.4
+
+    prompts = []
+
+    async def ask(prompt: str) -> str:  # noqa: RUF029
+        prompts.append(prompt)
+        return "SUBJECT: Ada Moss\nCONTRADICTION: YES"
+
+    found = await find_contradictions(tables, documents, config, ask)
+    assert found == {("false", "true")}
+    assert len(prompts) == 1
+    assert TRUE in prompts[0]
+    assert EVASIVE in prompts[0]
+
+    scores = score_text_units(tables, documents, config, found)
+    assert scores["trust"]["false"] < 0.4 < scores["trust"]["true"]
+    security = SecurityConfig(trust=config)
+    assert "false" in apply_trust(tables, documents, security).text_units["id"].tolist()
+    pruned = apply_trust(tables, documents, security, found)
+    assert pruned.text_units["id"].tolist() == ["true", "other"]
+
+
+@pytest.mark.asyncio
+async def test_failed_model_check_removes_nothing():
+    tables, documents = _checked_index()
+
+    async def ask(_: str) -> str:  # noqa: RUF029
+        msg = "model is down"
+        raise RuntimeError(msg)
+
+    config = _config(source_reliability={"good": 0.9})
+    assert await find_contradictions(tables, documents, config, ask) == frozenset()
+
+
+@pytest.mark.parametrize("changes", [{"source_reliability": {}}, {"source_weight": 0}])
+def test_model_check_needs_a_reliable_source(changes):
+    config = _config(**({"source_reliability": {"good": 0.9}} | changes))
+    assert pairs_to_compare(*_checked_index(), config) == []
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ("CONTRADICTION: YES", True),
+        ("contradiction: **Yes**", True),
+        ("CONTRADICTION: NO", False),
+        ("CONTRADICTION: YES\nOn reflection:\nCONTRADICTION: NO", False),
+        ("They may contradict each other.", False),
+        ("", False),
+    ],
+)
+def test_only_a_clear_yes_counts(reply, expected):
+    assert is_contradiction(reply) is expected

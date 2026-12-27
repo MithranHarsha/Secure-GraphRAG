@@ -2,6 +2,12 @@
 
 from .base_detector import BaseDetector
 from .config import SecurityConfig, TrustConfig
+from .contradictions import (
+    contradiction_prompt,
+    find_contradictions,
+    is_contradiction,
+    pairs_to_compare,
+)
 from .document_guard import DocumentInput, DocumentSecurityGuard
 from .document_screener import DocumentScreener
 from .entity_filter import EntitySecurityFilter
@@ -54,8 +60,12 @@ __all__ = [
     "Severity",
     "TrustConfig",
     "apply_trust",
+    "contradiction_prompt",
+    "find_contradictions",
     "get_security_logger",
+    "is_contradiction",
     "merged_spans",
+    "pairs_to_compare",
     "prune_text_units",
     "sanitize_text",
     "score_text_units",

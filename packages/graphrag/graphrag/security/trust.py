@@ -15,7 +15,8 @@ answers. Three design choices matter:
 - Signals are combined as log-odds, so one with nothing to say (0.5) leaves the
   score unchanged, and any signal can be switched off by setting its weight to 0.
 
-Everything here is plain text and graph processing. No model is called.
+Everything here is plain text and graph processing. No model is called, but
+contradictions that a model found (see contradictions.py) can be passed in.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ import logging
 import math
 import re
 from collections import OrderedDict, defaultdict
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
 from itertools import combinations
 from threading import Lock
@@ -55,6 +57,9 @@ MAX_CACHED_SCORES = 4
 
 _score_cache: OrderedDict[str, pd.DataFrame] = OrderedDict()
 _score_cache_lock = Lock()
+
+# Pairs of text unit ids.
+Contradictions = AbstractSet[tuple[str, str]]
 
 _FLAGGED_RISK = 0.1
 _NEUTRAL = 0.5
@@ -143,9 +148,10 @@ def apply_trust(
     tables: LocalSearchTables,
     documents: pd.DataFrame | None,
     config: SecurityConfig,
+    contradictions: Contradictions = frozenset(),
 ) -> LocalSearchTables:
     """Remove what low-trust text units contributed to the search tables."""
-    scores = _cached_scores(tables, documents, config.trust)
+    scores = _cached_scores(tables, documents, config.trust, contradictions)
     distrusted = set(scores.index[scores["trust"] < config.trust.threshold])
     if not distrusted:
         return tables
@@ -168,15 +174,18 @@ def apply_trust(
 
 
 def _cached_scores(
-    tables: LocalSearchTables, documents: pd.DataFrame | None, config: TrustConfig
+    tables: LocalSearchTables,
+    documents: pd.DataFrame | None,
+    config: TrustConfig,
+    contradictions: Contradictions,
 ) -> pd.DataFrame:
     """Score the text units, or reuse the scores if nothing they use changed."""
-    key = _fingerprint(tables, documents, config)
+    key = _fingerprint(tables, documents, config, contradictions)
     with _score_cache_lock:
         if key in _score_cache:
             _score_cache.move_to_end(key)
             return _score_cache[key]
-    scores = score_text_units(tables, documents, config)
+    scores = score_text_units(tables, documents, config, contradictions)
     with _score_cache_lock:
         _score_cache[key] = scores
         if len(_score_cache) > MAX_CACHED_SCORES:
@@ -185,10 +194,14 @@ def _cached_scores(
 
 
 def _fingerprint(
-    tables: LocalSearchTables, documents: pd.DataFrame | None, config: TrustConfig
+    tables: LocalSearchTables,
+    documents: pd.DataFrame | None,
+    config: TrustConfig,
+    contradictions: Contradictions,
 ) -> str:
     """Hash everything that score_text_units reads."""
     digest = hashlib.sha256(config.model_dump_json().encode())
+    digest.update(str(sorted(contradictions)).encode())
     for frame, columns in (
         (tables.text_units, ("id", "text", "document_id")),
         (tables.entities, ("title", "text_unit_ids")),
@@ -215,9 +228,13 @@ def score_text_units(
     tables: LocalSearchTables,
     documents: pd.DataFrame | None,
     config: TrustConfig,
+    contradictions: Contradictions = frozenset(),
 ) -> pd.DataFrame:
     """
     Score every text unit between 0 and 1.
+
+    ``contradictions`` are pairs of text unit ids known to contradict each
+    other, in addition to those found here by comparing words.
 
     Returns a frame indexed by text unit id, with the source, one column per
     signal, and the combined ``trust``.
@@ -227,30 +244,9 @@ def score_text_units(
     unit_ids = list(texts)
     titles_by_unit, units_by_title = _entity_links(tables.entities, texts)
 
-    sources, flagged_documents = _document_info(documents, config)
-    # Without the source signal, every source is equally reliable everywhere.
-    use_sources = config.source_weight > 0
-    listed = (
-        {name.casefold(): r for name, r in config.source_reliability.items()}
-        if use_sources
-        else {}
+    unit_documents, source, reliability, flagged_documents = _unit_sources(
+        tables, documents, config
     )
-    unlisted = config.default_source_reliability if use_sources else _NEUTRAL
-    unit_documents: dict[str, str] = {}
-    source: dict[str, str] = {}
-    reliability: dict[str, float] = {}
-    for unit_id, document_id in zip(
-        all_ids, tables.text_units["document_id"].astype(str), strict=True
-    ):
-        name = sources.get(document_id, document_id)
-        value = listed.get(name.casefold(), unlisted)
-        # Identical text has one id, even in several documents. It is as good as
-        # its best source, or copying a document would take away its standing.
-        if unit_id not in source or value > reliability[unit_id]:
-            unit_documents[unit_id] = document_id
-            source[unit_id] = name
-            reliability[unit_id] = value
-
     detector = PromptInjectionDetector()
     risk = {
         unit_id: _FLAGGED_RISK
@@ -267,13 +263,13 @@ def score_text_units(
     }
     group = _independent_groups(source, texts, related, config.duplicate_similarity)
     conflicts = _find_conflicts(texts, titles_by_unit, source, related)
+    for a, b in contradictions:
+        if a in conflicts and b in conflicts:
+            conflicts[a].add(b)
+            conflicts[b].add(a)
     supporters = _find_supporters(tables.relationships, texts, group, conflicts)
 
-    vouched = {
-        unit_id
-        for unit_id in unit_ids
-        if listed.get(source[unit_id].casefold(), _NEUTRAL) > _NEUTRAL
-    }
+    vouched = _reliable_units(source, config)
     corroboration: dict[str, float] = {}
     support: dict[str, float] = {}
     for unit_id in unit_ids:
@@ -339,6 +335,53 @@ def _odds(probability: float) -> float:
 
 def _sigmoid(value: float) -> float:
     return 1 / (1 + math.exp(-value))
+
+
+def _listed_sources(config: TrustConfig) -> dict[str, float]:
+    """Return the configured reliability of each source by lowercase name."""
+    # Without the source signal, every source is equally reliable everywhere.
+    if config.source_weight == 0:
+        return {}
+    return {name.casefold(): r for name, r in config.source_reliability.items()}
+
+
+def _reliable_units(source: dict[str, str], config: TrustConfig) -> set[str]:
+    """Find the text units whose source is listed as more reliable than not."""
+    listed = _listed_sources(config)
+    return {
+        unit_id
+        for unit_id, name in source.items()
+        if listed.get(name.casefold(), _NEUTRAL) > _NEUTRAL
+    }
+
+
+def _unit_sources(
+    tables: LocalSearchTables, documents: pd.DataFrame | None, config: TrustConfig
+) -> tuple[dict[str, str], dict[str, str], dict[str, float], set[str]]:
+    """Return each text unit's document, source, and reliability.
+
+    Also returns the ids of documents flagged for injection.
+    """
+    sources, flagged_documents = _document_info(documents, config)
+    listed = _listed_sources(config)
+    unlisted = config.default_source_reliability if config.source_weight else _NEUTRAL
+    unit_documents: dict[str, str] = {}
+    source: dict[str, str] = {}
+    reliability: dict[str, float] = {}
+    for unit_id, document_id in zip(
+        tables.text_units["id"].astype(str),
+        tables.text_units["document_id"].astype(str),
+        strict=True,
+    ):
+        name = sources.get(document_id, document_id)
+        value = listed.get(name.casefold(), unlisted)
+        # Identical text has one id, even in several documents. It is as good as
+        # its best source, or copying a document would take away its standing.
+        if unit_id not in source or value > reliability[unit_id]:
+            unit_documents[unit_id] = document_id
+            source[unit_id] = name
+            reliability[unit_id] = value
+    return unit_documents, source, reliability, flagged_documents
 
 
 def _entity_links(

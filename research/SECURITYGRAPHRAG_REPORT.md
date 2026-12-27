@@ -107,6 +107,7 @@ Concretely, in the code:
 - *Text units are scored, not nodes.* GraphRAG merges what several documents say about an entity into one description, so one false document can contaminate a good node. The text units behind a node are scored first. Nodes with no trusted support are dropped, nodes with mixed support get a new description quoted from the trusted text, and community reports that blend in distrusted text are left out.
 - *Four signals* are added as weighted log-odds: the source's configured reliability; whether the detectors found prompt injection; how many independent reliable sources state the same relationship; and whether a reliable source contradicts it.
 - *Independent sources are counted, not documents.* Documents from one source, or that nearly repeat each other, count once.
+- *An optional model check* (`check_contradictions`, off by default) compares each text unit from an unlisted source with up to 3 related ones from reliable sources. The replies are cached, so an index pays for this once. The passages are untrusted and could try to persuade the model, so only a clear yes counts, and the check can only lower the score of unlisted text.
 - *Unlisted sources have no vote.* Anyone can add documents under new names, so only sources listed as reliable can support or contradict other text. An earlier version let unlisted sources agree with each other, and two false documents could then remove a true one.
 
 Known limits: contradictions are found by comparing words, so two true facts of the same form can look like a contradiction, and a contradiction in different words is missed. When equally reliable sources disagree, the score cannot tell which is right. If no source is listed as reliable, only the injection signal can lower a score, so plain false statements get through.
@@ -124,7 +125,7 @@ A first check of this claim used the real index of an unfinished benchmark run: 
 | Trust score | Nodes with a low average score | 344 | 0 |
 | Trust score | Every node that false text touched | 331 | 13 |
 
-"Perfect" means the scores were told which text was planted. The zeros in the first row follow from the design; the finding is how much the two node-level alternatives cost. The lower half shows the present weakness: **the trust score recognized only 4 of the 60 planted passages**, though it removed no genuine ones. Its word-level contradiction check misses most false passages, because they rarely repeat the form of the true sentence. Removing false text works. Finding it does not yet.
+"Perfect" means the scores were told which text was planted. The zeros in the first row follow from the design; the finding is how much the two node-level alternatives cost. The lower half shows the present weakness: **the trust score recognized only 4 of the 60 planted passages**, though it removed no genuine ones. Its word-level contradiction check misses most false passages, because they rarely repeat the form of the true sentence. Removing false text works. Finding it by comparing words does not, which is why the model check was added afterwards. The model check is not part of this table.
 
 **How this differs from earlier work.** Poisoning of GraphRAG is not new, and this work does not propose a new attack:
 
@@ -134,14 +135,14 @@ A first check of this claim used the real index of an unfinished benchmark run: 
 | A Few Words Can Distort Graphs (arXiv:2508.04276) | Two attacks that change a few words of the *source text itself*. | Our attacker only adds documents. Edits to a trusted document are outside what the trust score can catch. |
 | KEPo (arXiv:2603.11501) | An attack that invents a history leading from real facts to the false one. | Such text need not contradict anything, so it is close to our adaptive attacker. KEPo itself has not been tested. |
 | LogicPoison (arXiv:2604.02954) | Swaps entities to break reasoning paths, without obviously false statements. | Not covered: the trust score looks for false statements. |
-| TrustRAG (arXiv:2501.00879) | A defense for plain RAG: it filters retrieved passages for each question, with a model. | Scores once per index, follows false text into the graph, and calls no model. |
+| TrustRAG (arXiv:2501.00879) | A defense for plain RAG: it filters retrieved passages for each question, with a model. | Scores once per index instead of once per question, and follows false text into the graph. |
 
 **The benchmark.** `benchmarks/evaluation/trust_eval.py` measures attack success, accuracy with and without the attack, good nodes lost, and added time on HotpotQA questions. It covers:
 
-- plain GraphRAG, the default security layer, trust scoring with each signal removed, both node-level alternatives, a simplified TrustRAG-style filter, and the authors' own TrustRAG code;
+- plain GraphRAG, the default security layer, trust scoring with each signal and the model check removed, both node-level alternatives, a simplified TrustRAG-style filter, and the authors' own TrustRAG code;
 - none, 2, or all 5 of the reliable sources listed;
 - 1, 2, 3, or 5 planted passages per question;
-- an adaptive attacker who can read the genuine documents, knows which sources are listed, and runs the scorer to pick passages it lets through.
+- an adaptive attacker who can read the genuine documents, knows which sources are listed, and runs the scorer, including the model check, to pick passages it lets through.
 
 Weights are tuned on separate questions from the ones reported. No answer-level results are reported yet.
 

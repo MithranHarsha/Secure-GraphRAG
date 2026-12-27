@@ -350,6 +350,8 @@ Screening of documents, graph rows, queries, and responses. Everything is on by 
   - `source_reliability` **dict[str, float]** - How reliable each known source is, from 0 to 1. Only sources above 0.5 can support or contradict other text, so list the ones you trust.
   - `default_source_reliability` **float** - The reliability of sources that are not listed. default=`0.5`
   - `duplicate_similarity` **float** - Text units that share this fraction of their words count as one source. default=`0.6`
+  - `check_contradictions` **bool** - Let a model compare text from unlisted sources with text from reliable ones. This finds far more contradictions than comparing words, but takes up to 3 short calls per text unit on the first query. The replies are kept in the `cache`. default=`false`
+  - `contradiction_model_id` **str** - Name of the model definition to use for that. default=`default_completion_model`
   - `source_weight`, `risk_weight`, `corroboration_weight`, `consistency_weight` **float** - How strongly each signal moves the score. 0 turns it off. default=`1.0`
 
 ## Query

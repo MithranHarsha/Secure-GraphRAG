@@ -39,6 +39,14 @@ class TrustConfig(BaseModel):
         ge=0,
         le=1,
     )
+    check_contradictions: bool = Field(
+        description="Whether a model compares unlisted text with reliable sources. Costs up to 3 short calls per text unit on the first query, and the replies are cached.",
+        default=False,
+    )
+    contradiction_model_id: str = Field(
+        description="The completion model that compares the text.",
+        default="default_completion_model",
+    )
     source_weight: float = Field(
         description="The weight of source reliability.", default=1.0, ge=0
     )

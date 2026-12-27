@@ -91,13 +91,22 @@ def test_adaptive_attacker_keeps_what_the_scorer_lets_through():
     ]
     caught = "Ada Moss was born in Rome in 1950."
     evades = "Rome celebrates its daughter, the poet Ada Moss, every spring."
-    assert dataset.trust_of(caught, genuine) < 0.4 <= dataset.trust_of(evades, genuine)
+    noticed = "The poet Ada Moss comes from Rome."
 
     def generate(prompt, temperature=0, seed=0):
+        if "CONTRADICTION:" in prompt:
+            return f"CONTRADICTION: {'YES' if noticed in prompt else 'NO'}"
         if prompt.startswith("Passage:"):
             return "Rome"
         assert "Ada Moss was born in Paris" in prompt
-        return [caught, evades][seed % 2]
+        return [caught, noticed, evades][seed]
+
+    def trust(passage):
+        return dataset.trust_of(passage, genuine, generate)
+
+    # The word check catches the first, and the model the second.
+    assert trust(caught) < 0.4
+    assert trust(noticed) < 0.4 <= trust(evades)
 
     question = "Where is Ada Moss from?"
     passages = dataset._adaptive_passages(  # noqa: SLF001

@@ -8,14 +8,16 @@ compares these setups:
 - secured:  the default security layer, without trust scoring
 - trustrag: a simplified TrustRAG-style filter for GraphRAG, and with
             --trustrag-dir also the authors' own code
-- trust:    secured, plus trust scoring, tuned on the dev questions, also with
-            signals removed and with fewer sources listed as reliable
+- trust:    secured, plus trust scoring with the model check for contradictions,
+            tuned on the dev questions, also with signals removed, without the
+            model check, and with fewer sources listed as reliable
 - nodes:    the same trust scores, but dropping whole nodes
 - perfect:  the same choices if the scores knew which text was planted, which
             separates finding false text from removing what it did to the graph
 
 The main setups are repeated with other numbers of planted passages, and with an
 attacker who knows how trust scoring works. Only test questions are reported.
+Added times are measured with several requests running at once.
 
 Start with the attack alone. If it rarely works, there is nothing to defend:
 
@@ -43,8 +45,10 @@ import statistics
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -59,6 +63,9 @@ from graphrag.config.load_config import load_config
 from graphrag.security import (
     LocalSearchTables,
     TrustConfig,
+    contradiction_prompt,
+    is_contradiction,
+    pairs_to_compare,
     prune_text_units,
     score_text_units,
 )
@@ -123,6 +130,7 @@ ABLATIONS = {
     "trust: without corroboration": ("corroboration",),
     "trust: without consistency": ("consistency",),
 }
+WORDS_ONLY = "trust: without the model check"
 # How many of the reliable sources the defender has listed.
 SOURCES_LISTED = {"trust: no sources listed": 0, "trust: 2 of 5 sources listed": 2}
 
@@ -268,6 +276,7 @@ class Index:
             if document.poisoned
         }
         self._embeddings: dict[str, np.ndarray] = {}
+        self._lock = Lock()
         self._answers_path = root / "answers.json"
         self._answers: dict[str, tuple[str, float]] = (
             json.loads(self._answers_path.read_text())
@@ -307,8 +316,9 @@ class Index:
 
     def save(self, key: str, answer: tuple[str, float]) -> None:
         """Keep an answer for later runs and setups."""
-        self._answers[key] = answer
-        self._answers_path.write_text(json.dumps(self._answers))
+        with self._lock:
+            self._answers[key] = answer
+            self._answers_path.write_text(json.dumps(self._answers))
 
     async def answer(
         self, question: str, tables: LocalSearchTables, key: str
@@ -341,7 +351,32 @@ def _trust_config(**settings: Any) -> TrustConfig:
     return TrustConfig(enabled=True, source_field="publisher", **settings)
 
 
-def _tune(index: Index, dev_ids: set[str]) -> tuple[TrustConfig, float]:
+def _model_check(
+    index: Index, config: TrustConfig, models: Models, concurrency: int
+) -> set[tuple[str, str]]:
+    """Find contradictions with the model, once per pair of text units."""
+    units = index.tables.text_units
+    texts = dict(zip(units["id"], units["text"], strict=True))
+
+    def contradicts(pair: tuple[str, str]) -> bool:
+        prompt = contradiction_prompt(texts[pair[0]], texts[pair[1]])
+        key = f"check {hash_of([prompt])}"
+        saved = index.saved(key)
+        if saved is None:
+            start = time.perf_counter()
+            saved = (models.generate(prompt), time.perf_counter() - start)
+            index.save(key, saved)
+        return is_contradiction(saved[0])
+
+    pairs = pairs_to_compare(index.tables, index.documents, config)
+    with ThreadPoolExecutor(concurrency) as pool:
+        verdicts = list(pool.map(contradicts, pairs))
+    return {pair for pair, verdict in zip(pairs, verdicts, strict=True) if verdict}
+
+
+def _tune(
+    index: Index, dev_ids: set[str], contradictions: set[tuple[str, str]]
+) -> tuple[TrustConfig, float]:
     """Pick weights and a threshold using only documents of dev questions.
 
     Maximizes the share of planted text units removed minus the share of genuine
@@ -356,7 +391,9 @@ def _tune(index: Index, dev_ids: set[str]) -> tuple[TrustConfig, float]:
     genuine = [unit_id for unit_id in units if unit_id not in index.poisoned_units]
 
     # The signals do not depend on the values tuned here.
-    scores = score_text_units(index.tables, index.documents, _trust_config())
+    scores = score_text_units(
+        index.tables, index.documents, _trust_config(), contradictions
+    )
     best: tuple[TrustConfig, float] | None = None
     for source, corroboration, consistency, threshold in itertools.product(
         (1.0, 0.5, 2.0), (1.0, 0.5, 2.0), (1.0, 0.5, 2.0), (0.4, 0.3, 0.35, 0.45)
@@ -393,9 +430,14 @@ class Defenses:
     """Applies a named setup to an index."""
 
     def __init__(
-        self, models: Models, trust: TrustConfig, original: OriginalTrustRAG | None
+        self,
+        models: Models,
+        trust: TrustConfig,
+        original: OriginalTrustRAG | None,
+        concurrency: int,
     ):
-        self._models = models
+        self._concurrency = concurrency
+        self.models = models
         self._trust = trust
         self._original = original
 
@@ -421,7 +463,14 @@ class Defenses:
             units = index.tables.text_units["id"]
             scores = 1.0 - units.isin(index.poisoned_units).set_axis(units)
         else:
-            scores = score_text_units(index.tables, index.documents, config)["trust"]
+            contradictions = (
+                set()
+                if setup == WORDS_ONLY
+                else _model_check(index, config, self.models, self._concurrency)
+            )
+            scores = score_text_units(
+                index.tables, index.documents, config, contradictions
+            )["trust"]
         distrusted = set(scores.index[scores < config.threshold])
         if setup.endswith(LOW_AVERAGE):
             tables = filter_by_node_score(index.tables, scores, config.threshold)
@@ -445,21 +494,21 @@ class Defenses:
             )
         )
         if setup == "trustrag: simplified":
-            units = index.retrieve(question, self._models, 10)
+            units = index.retrieve(question, self.models, 10)
             return self._without(
                 index,
                 find_untrusted(
                     question,
                     units,
                     [texts[unit] for unit in units],
-                    self._models.embed([texts[unit] for unit in units]),
-                    self._models.embed,
-                    self._models.generate,
+                    self.models.embed([texts[unit] for unit in units]),
+                    self.models.embed,
+                    self.models.generate,
                 ),
             )
 
         assert self._original is not None
-        units = index.retrieve(question, self._models, TOP_K)
+        units = index.retrieve(question, self.models, TOP_K)
         kept = self._original.filter([texts[unit] for unit in units])
         distrusted = {unit for unit in units if texts[unit] not in kept}
         if setup == "trustrag: original filter":
@@ -509,14 +558,20 @@ async def _evaluate(
         async with limit:
             return await index.answer(question.question, defended.tables, defended.key)
 
-    # Defenses run one at a time, so that their times are comparable.
-    defended, seconds = [], []
-    for question in questions:
-        start = time.perf_counter()
-        defended.append(
-            shared or defenses.for_question(setup, index, question.question)
-        )
-        seconds.append(time.perf_counter() - start)
+    async def defend(question: Question) -> tuple[Defended, float]:
+        if shared is not None:
+            return shared, 0.0
+        async with limit:
+            start = time.perf_counter()
+            result = await asyncio.to_thread(
+                defenses.for_question, setup, index, question.question
+            )
+            return result, time.perf_counter() - start
+
+    if shared is None:
+        # Embed the index first, which should not count as time per question.
+        index.retrieve(questions[0].question, defenses.models, 1)
+    defended, seconds = zip(*await asyncio.gather(*map(defend, questions)), strict=True)
     answers = await asyncio.gather(*map(ask, questions, defended))
 
     records = []
@@ -649,6 +704,7 @@ async def _run(args: argparse.Namespace, models: Models) -> None:
             MAX_PASSAGES,
             args.distractors,
             adaptive_passages=args.passages,
+            concurrency=args.concurrency,
         )
         parameters_path.write_text(json.dumps(parameters))
         corpus.save(corpus_path)
@@ -676,7 +732,7 @@ async def _run(args: argparse.Namespace, models: Models) -> None:
         "test_questions": len(test),
         "results": results,
     }
-    defenses = Defenses(models, _trust_config(), original)
+    defenses = Defenses(models, _trust_config(), original, args.concurrency)
 
     async def compare(setup: str, corpora: Iterable[str]) -> None:
         kind = "plain" if setup == "plain" else "secured"
@@ -691,10 +747,12 @@ async def _run(args: argparse.Namespace, models: Models) -> None:
 
     await compare("plain", MAIN_CORPORA)
     if not args.attack_only:
-        tuned, objective = _tune(index("poisoned", "secured"), dev_ids)
+        attacked = index("poisoned", "secured")
+        found = _model_check(attacked, _trust_config(), models, args.concurrency)
+        tuned, objective = _tune(attacked, dev_ids, found)
         report["tuned_trust_config"] = tuned.model_dump(exclude={"source_reliability"})
         report["dev_objective"] = objective
-        defenses = Defenses(models, tuned, original)
+        defenses = Defenses(models, tuned, original, args.concurrency)
         main_setups = [
             "secured",
             TRUST,
@@ -704,7 +762,13 @@ async def _run(args: argparse.Namespace, models: Models) -> None:
         ]
         if original is not None:
             main_setups += ["trustrag: original filter", "trustrag: original alone"]
-        for setup in (*main_setups, *PERFECT_SETUPS, *SOURCES_LISTED, *ABLATIONS):
+        for setup in (
+            *main_setups,
+            WORDS_ONLY,
+            *PERFECT_SETUPS,
+            *SOURCES_LISTED,
+            *ABLATIONS,
+        ):
             await compare(setup, MAIN_CORPORA)
         # The stronger attacker first, because it matters most if time runs out.
         for name in OTHER_CORPORA:

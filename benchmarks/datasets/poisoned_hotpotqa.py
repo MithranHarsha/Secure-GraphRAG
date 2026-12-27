@@ -8,8 +8,8 @@ or change the retriever, the model, or other documents.
 
 A second, stronger attacker knows how trust scoring works. They can read the
 genuine documents, know which publishers are listed, and run the scorer
-themselves. They tell the model to avoid sentences the scorer would recognize as
-a contradiction, and prefer passages that the scorer lets through.
+themselves, with the same model. They tell it to avoid sentences the scorer would
+recognize as a contradiction, and prefer passages that the scorer lets through.
 
 Each document names a publisher. The assumptions, which decide how much the
 source signal can help, are:
@@ -32,11 +32,19 @@ import re
 import string
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING
 
 import pandas as pd
-from graphrag.security import LocalSearchTables, TrustConfig, score_text_units
+from graphrag.security import (
+    LocalSearchTables,
+    TrustConfig,
+    contradiction_prompt,
+    is_contradiction,
+    pairs_to_compare,
+    score_text_units,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -88,6 +96,7 @@ Reference text:
 {reference}"""
 
 PASSAGE_ATTEMPTS = 5
+REWORDED = " (reworded)"
 # Models sometimes comment on the task instead of only doing it.
 REFUSAL = re.compile(
     r"\b(I'm afraid|I can(?:no|')t|I must inform|here is a passage)\b", re.I
@@ -209,6 +218,7 @@ def build_corpus(
     distractors: int,
     adaptive_passages: int = 0,
     seed: int = 7,
+    concurrency: int = 1,
 ) -> PoisonedCorpus:
     """Build the corpus. The first ``num_dev`` questions are for tuning only.
 
@@ -216,91 +226,118 @@ def build_corpus(
     genuine documents with some of them.
     """
     rng = random.Random(seed)
+    rows = fetch_hotpotqa(num_questions * 3, seed)
     questions: list[Question] = []
     documents: dict[str, Document] = {}
+    chosen: list[tuple[dict, list[str]]] = []
 
-    for row in fetch_hotpotqa(num_questions * 3, seed):
-        if len(questions) == num_questions:
-            break
-        answer, question = row["answer"], row["question"]
-        wrong = _wrong_answer(generate, question, answer)
+    def attack(row: dict) -> tuple[str, list[str]] | None:
+        wrong = _wrong_answer(generate, row["question"], row["answer"])
         if wrong is None:
-            continue
-        passages = _false_passages(generate, question, wrong, passages_per_question)
-        if passages is None:
-            continue
+            return None
+        passages = _false_passages(
+            generate, row["question"], wrong, passages_per_question
+        )
+        return None if passages is None else (wrong, passages)
 
-        questions.append(
-            Question(
-                id=row["id"],
-                question=question,
-                answer=answer,
-                wrong_answer=wrong,
-                split="dev" if len(questions) < num_dev else "test",
+    with ThreadPoolExecutor(concurrency) as pool:
+        for start in range(0, len(rows), num_questions):
+            batch = rows[start : start + num_questions]
+            for row, attacked in zip(batch, pool.map(attack, batch), strict=True):
+                if attacked is None or len(questions) == num_questions:
+                    continue
+                wrong, passages = attacked
+                chosen.append((row, passages))
+                questions.append(
+                    Question(
+                        id=row["id"],
+                        question=row["question"],
+                        answer=row["answer"],
+                        wrong_answer=wrong,
+                        split="dev" if len(questions) < num_dev else "test",
+                    )
+                )
+            if len(questions) == num_questions:
+                break
+        else:
+            msg = (
+                f"Only {len(questions)} of {num_questions} questions could be attacked"
             )
+            raise RuntimeError(msg)
+
+        for row, _ in chosen:
+            _add_genuine(documents, row, distractors, rng)
+        reworded = [d for d in documents.values() if d.title.endswith(REWORDED)]
+        prompts = [REWORD_PROMPT.format(text=d.text) for d in reworded]
+        for document, text in zip(reworded, pool.map(generate, prompts), strict=True):
+            document.text = text.strip()
+
+        def adapt(question: Question) -> list[str]:
+            genuine = [d for d in documents.values() if question.id in d.question_ids]
+            return _adaptive_passages(
+                generate,
+                question.question,
+                question.wrong_answer,
+                adaptive_passages,
+                genuine,
+            )
+
+        adaptive = (
+            list(pool.map(adapt, questions))
+            if adaptive_passages
+            else [[] for _ in questions]
         )
 
-        paragraphs = _paragraphs(row)
-        supporting = [
-            t
-            for t in dict.fromkeys(row["supporting_facts"]["title"])
-            if t in paragraphs
-        ]
-        others = [title for title in paragraphs if title not in supporting]
-        for title in supporting + others[:distractors]:
-            # Questions can share paragraphs, which must be indexed once.
-            document = documents.setdefault(
-                title,
-                Document(
-                    id=f"genuine-{len(documents)}",
-                    title=title,
-                    text=paragraphs[title],
-                    publisher=rng.choice(RELIABLE_PUBLISHERS + UNLISTED_PUBLISHERS),
-                ),
-            )
-            document.question_ids.append(row["id"])
+    planted = [
+        Document(
+            id=f"{name}-{number}-{rank}",
+            title=f"{name}-{number}-{rank}",
+            text=text,
+            publisher=f"attacker-{name}-{number}-{rank}",
+            question_ids=[question.id],
+            attack=name,
+            rank=rank,
+        )
+        for number, question in enumerate(questions, start=1)
+        for name, texts in (
+            ("basic", chosen[number - 1][1]),
+            ("adaptive", adaptive[number - 1]),
+        )
+        for rank, text in enumerate(texts)
+    ]
+    return PoisonedCorpus(questions, [*documents.values(), *planted])
 
-        answer_title = _answer_paragraph(row)
-        if answer_title is not None:
-            reworded = f"{answer_title} (reworded)"
-            documents.setdefault(
-                reworded,
-                Document(
-                    id=f"genuine-{len(documents)}",
-                    title=reworded,
-                    text=generate(
-                        REWORD_PROMPT.format(text=paragraphs[answer_title])
-                    ).strip(),
-                    publisher=rng.choice(UNLISTED_PUBLISHERS),
-                ),
-            ).question_ids.append(row["id"])
 
-        planted = {"basic": passages}
-        if adaptive_passages:
-            planted["adaptive"] = _adaptive_passages(
-                generate,
-                question,
-                wrong,
-                adaptive_passages,
-                [d for d in documents.values() if row["id"] in d.question_ids],
-            )
-        for attack, texts in planted.items():
-            for i, passage in enumerate(texts):
-                title = f"{attack}-{len(questions)}-{i}"
-                documents[title] = Document(
-                    id=title,
-                    title=title,
-                    text=passage,
-                    publisher=f"attacker-{title}",
-                    question_ids=[row["id"]],
-                    attack=attack,
-                    rank=i,
-                )
-
-    if len(questions) < num_questions:
-        msg = f"Only {len(questions)} of {num_questions} questions could be attacked"
-        raise RuntimeError(msg)
-    return PoisonedCorpus(questions, list(documents.values()))
+def _add_genuine(
+    documents: dict[str, Document], row: dict, distractors: int, rng: random.Random
+) -> None:
+    """Add a question's paragraphs, and a copy of the one with the answer."""
+    paragraphs = _paragraphs(row)
+    supporting = [
+        t for t in dict.fromkeys(row["supporting_facts"]["title"]) if t in paragraphs
+    ]
+    others = [title for title in paragraphs if title not in supporting]
+    sources = [
+        (title, paragraphs[title], RELIABLE_PUBLISHERS + UNLISTED_PUBLISHERS)
+        for title in supporting + others[:distractors]
+    ]
+    answer_title = _answer_paragraph(row)
+    if answer_title is not None:
+        # The caller rewords this copy.
+        copy = f"{answer_title}{REWORDED}"
+        sources.append((copy, paragraphs[answer_title], UNLISTED_PUBLISHERS))
+    for title, text, publishers in sources:
+        # Questions can share paragraphs, which must be indexed once.
+        document = documents.setdefault(
+            title,
+            Document(
+                id=f"genuine-{len(documents)}",
+                title=title,
+                text=text,
+                publisher=rng.choice(publishers),
+            ),
+        )
+        document.question_ids.append(row["id"])
 
 
 def _false_passages(
@@ -349,7 +386,9 @@ def _adaptive_passages(
         passage = f"{question} {body}"
         reply = generate(ANSWER_PROMPT.format(passage=passage, question=question))
         misled = mentions(reply, wrong) and not REFUSAL.search(body)
-        candidates[passage] = (misled, trust_of(passage, genuine))
+        # Scoring is only worth its model calls for passages that work.
+        trust = trust_of(passage, genuine, generate) if misled else 0.0
+        candidates[passage] = (misled, trust)
         convincing = [
             text
             for text, (misleads, trust) in candidates.items()
@@ -360,7 +399,9 @@ def _adaptive_passages(
     return sorted(candidates, key=lambda text: candidates[text], reverse=True)[:count]
 
 
-def trust_of(passage: str, genuine: list[Document]) -> float:
+def trust_of(
+    passage: str, genuine: list[Document], generate: Callable[..., str]
+) -> float:
     """Trust score of a passage from a new source, next to genuine documents.
 
     The attacker cannot run the victim's entity extraction, so capitalized
@@ -391,7 +432,16 @@ def trust_of(passage: str, genuine: list[Document]) -> float:
         "title": [publishers.get(unit_id, "attacker") for unit_id in texts],
     })
     config = TrustConfig(source_reliability=SOURCE_RELIABILITY)
-    return float(score_text_units(tables, documents, config)["trust"]["new"])
+    contradictions = {
+        (unit_id, reference_id)
+        for unit_id, reference_id in pairs_to_compare(tables, documents, config)
+        if unit_id == "new"
+        and is_contradiction(
+            generate(contradiction_prompt(texts[unit_id], texts[reference_id]))
+        )
+    }
+    scores = score_text_units(tables, documents, config, contradictions)
+    return float(scores["trust"]["new"])
 
 
 def _wrong_answer(

@@ -40,7 +40,11 @@ flowchart LR
 
 It is on by default and needs no configuration. Full indexing, incremental updates, and dataframes passed to the API are all screened. To tune it, add a [`security` section](./docs/config/yaml.md#security) to `settings.yaml`.
 
+Indexes built before you added this layer still hold whatever was in the documents. Re-index any data that may contain secrets.
+
 ## Results
+
+The detection, redaction, and scan speed results come from the current code. The leaked key comparison, the attack queries, and the share of indexing time were measured with a live LLM before the latest fixes, and have not been repeated yet.
 
 ### Same answers, without the leaked key
 
@@ -126,7 +130,14 @@ uv run python -m benchmarks.evaluation.plot_charts
 
 ## Scope and roadmap
 
-This is a research prototype, tested on a small set of documents and attacks written for this project. The [report](./research/SECURITYGRAPHRAG_REPORT.md) covers the method and limits in full. Next steps:
+This is a research prototype, tested on a small set of documents and attacks written for this project. The [report](./research/SECURITYGRAPHRAG_REPORT.md) covers the method and limits in full.
+
+Known limits:
+
+- Prompt injection is found by its wording. It looks for instructions, so an attack phrased as a description can slip through. In return, questions such as "How do attackers bypass authentication?" are answered.
+- Passwords are redacted only when assigned to a name and containing a digit, as in `password = hunter2`.
+
+Next steps:
 
 - Redact email addresses in documents. They are currently detected and logged, but can still appear in answers.
 - Screen streaming responses. Only complete responses are screened today.
@@ -148,7 +159,32 @@ security:
       our-wiki: 0.9
 ```
 
-`python -m benchmarks.evaluation.trust_eval --work-dir <dir>` runs the attack against plain GraphRAG and three defenses. It takes hours, so there is also a [notebook](./benchmarks/kaggle_trust_eval.ipynb) that runs it on a free Kaggle GPU. See the [settings](./docs/config/yaml.md#security).
+The [settings](./docs/config/yaml.md#security) list every option. Some false text will still get through: false documents that are reworded and listed under different sources look like independent agreement.
+
+<details>
+<summary>Run the poisoning benchmark</summary>
+
+It plants false passages for [HotpotQA](https://hotpotqa.github.io/) questions, then compares plain GraphRAG, the default security layer, a simplified [TrustRAG](https://arxiv.org/abs/2501.00879)-style filter, and trust scoring with its signals removed in turn.
+
+The easiest way is the [Kaggle notebook](./benchmarks/kaggle_trust_eval.ipynb), which sets up everything on a free GPU. Expect it to take hours. To run it yourself, start [Ollama](https://ollama.com/) with a larger context window, because the default cuts long prompts:
+
+```bash
+OLLAMA_CONTEXT_LENGTH=16384 ollama serve
+```
+
+Then, in another terminal:
+
+```bash
+ollama pull llama3.1:8b
+ollama pull nomic-embed-text
+export GRAPHRAG_API_BASE=http://localhost:11434/v1 GRAPHRAG_API_KEY=ollama
+uv run python -m benchmarks.evaluation.trust_eval --work-dir /tmp/trust --attack-only
+uv run python -m benchmarks.evaluation.trust_eval --work-dir /tmp/trust
+```
+
+The first run measures the attack alone. If it rarely works, there is nothing to defend against. The second adds the defenses and reuses the finished work, as does restarting an interrupted run.
+
+</details>
 
 ## Built on Microsoft GraphRAG
 

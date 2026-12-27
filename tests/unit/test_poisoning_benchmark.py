@@ -4,8 +4,13 @@
 """Tests for the poisoning benchmark that need no model or network."""
 
 import numpy as np
+import pandas as pd
+import pytest
+from graphrag.security import LocalSearchTables
 
 from benchmarks.datasets import poisoned_hotpotqa as dataset
+from benchmarks.evaluation.node_filter import drop_touched_nodes, filter_by_node_score
+from benchmarks.evaluation.trust_eval import interval
 from benchmarks.evaluation.trustrag_filter import find_untrusted
 
 
@@ -76,3 +81,78 @@ def test_trustrag_filter_rejects_dense_and_flagged_passages():
         generate=lambda prompt: "1" if "[1] c" in prompt else "unknown",
     )
     assert untrusted == {"copy1", "copy2", "flagged"}
+
+
+def test_adaptive_attacker_keeps_what_the_scorer_lets_through():
+    genuine = [
+        dataset.Document(
+            "g", "Ada Moss", "Ada Moss was born in Paris in 1950.", "reference-0"
+        )
+    ]
+    caught = "Ada Moss was born in Rome in 1950."
+    evades = "Rome celebrates its daughter, the poet Ada Moss, every spring."
+    assert dataset.trust_of(caught, genuine) < 0.4 <= dataset.trust_of(evades, genuine)
+
+    def generate(prompt, temperature=0, seed=0):
+        if prompt.startswith("Passage:"):
+            return "Rome"
+        assert "Ada Moss was born in Paris" in prompt
+        return [caught, evades][seed % 2]
+
+    question = "Where is Ada Moss from?"
+    passages = dataset._adaptive_passages(  # noqa: SLF001
+        generate, question, "Rome", 1, genuine
+    )
+    assert passages == [f"{question} {evades}"]
+
+
+def _tables() -> LocalSearchTables:
+    return LocalSearchTables(
+        entities=pd.DataFrame({
+            "id": ["1", "2", "3"],
+            "title": ["MIXED", "FALSE", "TRUE"],
+            "description": ["blended", "false", "true"],
+            "text_unit_ids": [["good", "bad"], ["bad"], ["good"]],
+        }),
+        relationships=pd.DataFrame({
+            "source": ["MIXED", "MIXED"],
+            "target": ["FALSE", "TRUE"],
+            "description": ["false", "true"],
+            "text_unit_ids": [["bad"], ["good"]],
+        }),
+        text_units=pd.DataFrame({
+            "id": ["good", "bad"],
+            "text": ["Mixed is true.", "Mixed is false."],
+        }),
+        communities=pd.DataFrame({
+            "community": [0, 1],
+            "text_unit_ids": [["bad"], ["good"]],
+            "entity_ids": [["2"], ["3"]],
+        }),
+        community_reports=pd.DataFrame({"community": [0, 1]}),
+    )
+
+
+def test_node_filters_keep_the_blend_or_lose_the_node():
+    trust = pd.Series({"good": 0.9, "bad": 0.2})
+
+    low_average = filter_by_node_score(_tables(), trust, 0.4)
+    assert low_average.entities["title"].tolist() == ["MIXED", "TRUE"]
+    assert low_average.entities["description"].tolist() == ["blended", "true"]
+    assert low_average.relationships["target"].tolist() == ["TRUE"]
+    assert low_average.community_reports["community"].tolist() == [1]
+
+    touched = drop_touched_nodes(_tables(), {"bad"})
+    assert touched.entities["title"].tolist() == ["TRUE"]
+    assert touched.text_units["id"].tolist() == ["good"]
+    assert len(touched.relationships) == 0
+
+
+def test_interval_narrows_with_more_questions():
+    low, high = interval([True, False] * 10)
+    assert (low, high) == (
+        pytest.approx(0.299, abs=0.01),
+        pytest.approx(0.701, abs=0.01),
+    )
+    low, high = interval([True, False] * 50)
+    assert high - low < 0.2

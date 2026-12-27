@@ -102,7 +102,7 @@ Concretely, in the code:
 
 **Configuration**: `SecurityConfig` is the `security` section of `settings.yaml`, covering the detector switches, the injection confidence threshold, blocked entity labels, and size limits.
 
-**Trust scoring for local search** (`graphrag/security/trust.py`, off by default): a defense against a few false documents that try to change the answers. It is implemented and tested, but no results are reported yet.
+**Trust scoring for local search** (`graphrag/security/trust.py`, off by default): a defense against a few false documents that try to change the answers. It is implemented and tested. The results so far are below: it handles false text well once found, but finds little of it.
 
 - *Text units are scored, not nodes.* GraphRAG merges what several documents say about an entity into one description, so one false document can contaminate a good node. The text units behind a node are scored first. Nodes with no trusted support are dropped, nodes with mixed support get a new description quoted from the trusted text, and community reports that blend in distrusted text are left out.
 - *Four signals* are added as weighted log-odds: the source's configured reliability; whether the detectors found prompt injection; how many independent reliable sources state the same relationship; and whether a reliable source contradicts it.
@@ -111,7 +111,39 @@ Concretely, in the code:
 
 Known limits: contradictions are found by comparing words, so two true facts of the same form can look like a contradiction, and a contradiction in different words is missed. When equally reliable sources disagree, the score cannot tell which is right. If no source is listed as reliable, only the injection signal can lower a score, so plain false statements get through.
 
-Poisoning of GraphRAG has been studied before, including "GraphRAG under Fire" (arXiv:2501.14050), "A Few Words Can Distort Graphs" (arXiv:2508.04276), KEPo (arXiv:2603.11501), and LogicPoison (arXiv:2604.02954). `benchmarks/evaluation/trust_eval.py` compares plain GraphRAG, the default security layer, a simplified TrustRAG-style filter (arXiv:2501.00879), and trust scoring with each signal removed in turn, on HotpotQA questions with planted false passages. Weights are tuned on separate questions from the ones reported.
+**The claim.** *GraphRAG blends what several documents say into one node, so a defense should judge the text before the nodes. Judging whole nodes either keeps false statements inside good nodes or throws the good nodes away.*
+
+A first check of this claim used the real index of an unfinished benchmark run: 150 genuine and 60 planted HotpotQA passages, indexed with `llama3.1:8b`. Planted text reached 362 of 1,543 nodes, and 99 of those also had genuine support. No model answered questions here, so this measures the graph, not the answers.
+
+| Text scores | What is removed | Contaminated nodes left (of 362) | Good nodes lost (of 1,280) |
+|---|---|---|---|
+| Perfect | What the false text added (this work) | 0 | 0 |
+| Perfect | Nodes with a low average score | 77 | 22 |
+| Perfect | Every node that false text touched | 0 | 99 |
+| Trust score | What the false text added (this work) | 342 | 0 |
+| Trust score | Nodes with a low average score | 344 | 0 |
+| Trust score | Every node that false text touched | 331 | 13 |
+
+"Perfect" means the scores were told which text was planted. The zeros in the first row follow from the design; the finding is how much the two node-level alternatives cost. The lower half shows the present weakness: **the trust score recognized only 4 of the 60 planted passages**, though it removed no genuine ones. Its word-level contradiction check misses most false passages, because they rarely repeat the form of the true sentence. Removing false text works. Finding it does not yet.
+
+**How this differs from earlier work.** Poisoning of GraphRAG is not new, and this work does not propose a new attack:
+
+| Work | What it contributes | Difference here |
+|---|---|---|
+| GraphRAG under Fire (arXiv:2501.14050) | GragPoison, an attack that uses relations shared by several questions. Explores possible defenses and their limits. | A defense that uses the link from each node back to its text. |
+| A Few Words Can Distort Graphs (arXiv:2508.04276) | Two attacks that change a few words of the *source text itself*. | Our attacker only adds documents. Edits to a trusted document are outside what the trust score can catch. |
+| KEPo (arXiv:2603.11501) | An attack that invents a history leading from real facts to the false one. | Such text need not contradict anything, so it is close to our adaptive attacker. KEPo itself has not been tested. |
+| LogicPoison (arXiv:2604.02954) | Swaps entities to break reasoning paths, without obviously false statements. | Not covered: the trust score looks for false statements. |
+| TrustRAG (arXiv:2501.00879) | A defense for plain RAG: it filters retrieved passages for each question, with a model. | Scores once per index, follows false text into the graph, and calls no model. |
+
+**The benchmark.** `benchmarks/evaluation/trust_eval.py` measures attack success, accuracy with and without the attack, good nodes lost, and added time on HotpotQA questions. It covers:
+
+- plain GraphRAG, the default security layer, trust scoring with each signal removed, both node-level alternatives, a simplified TrustRAG-style filter, and the authors' own TrustRAG code;
+- none, 2, or all 5 of the reliable sources listed;
+- 1, 2, 3, or 5 planted passages per question;
+- an adaptive attacker who can read the genuine documents, knows which sources are listed, and runs the scorer to pick passages it lets through.
+
+Weights are tuned on separate questions from the ones reported. No answer-level results are reported yet.
 
 ## 6. Optimization
 

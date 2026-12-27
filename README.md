@@ -148,7 +148,9 @@ Next steps:
 
 An attacker who can add a few false documents may change the answers. Local search can score how far to trust each piece of text, ignore what scores low, and rebuild the graph nodes it contaminated. The score uses the source's reliability, prompt injection findings, agreement with other reliable sources, and contradictions with them.
 
-It is off by default, and its effect has not been measured at a useful scale yet. To try it, name the input column that holds each document's source:
+The idea is to judge the text before the graph. On a test index, removing low-scoring nodes left 77 of 362 contaminated nodes even with perfect scores, and dropping every contaminated node lost 99 good ones. Removing only what the false text added avoided both.
+
+**It does not stop most false text yet.** In the same test, the score recognized only 4 of 60 planted passages, though it removed no genuine ones. The [report](./research/SECURITYGRAPHRAG_REPORT.md) has the details. It is off by default, and its effect on answers has not been measured yet. To try it, name the input column that holds each document's source:
 
 ```yaml
 security:
@@ -164,7 +166,7 @@ The [settings](./docs/config/yaml.md#security) list every option. Only sources y
 <details>
 <summary>Run the poisoning benchmark</summary>
 
-It plants false passages for [HotpotQA](https://hotpotqa.github.io/) questions, then compares plain GraphRAG, the default security layer, a simplified [TrustRAG](https://arxiv.org/abs/2501.00879)-style filter, and trust scoring with its signals removed in turn.
+It plants false passages for [HotpotQA](https://hotpotqa.github.io/) questions, then compares plain GraphRAG, the default security layer, trust scoring with its signals removed in turn, dropping whole nodes, and [TrustRAG](https://arxiv.org/abs/2501.00879). It also varies the number of false passages and listed sources, and includes an attacker who knows how the score works.
 
 The easiest way is the [Kaggle notebook](./benchmarks/kaggle_trust_eval.ipynb), which sets up everything on a free GPU. Expect it to take hours. To run it yourself, start [Ollama](https://ollama.com/) with a larger context window, because the default cuts long prompts:
 
@@ -182,7 +184,7 @@ uv run python -m benchmarks.evaluation.trust_eval --work-dir /tmp/trust --attack
 uv run python -m benchmarks.evaluation.trust_eval --work-dir /tmp/trust
 ```
 
-The first run measures the attack alone. If it rarely works, there is nothing to defend against. The second adds the defenses and reuses the finished work, as does restarting an interrupted run.
+The first run measures the attack alone. If it rarely works, there is nothing to defend against. The second adds the defenses and reuses the finished work, as does restarting an interrupted run. To include the TrustRAG authors' own code, follow [these steps](./benchmarks/evaluation/trustrag_original.py) and add `--trustrag-dir`.
 
 </details>
 

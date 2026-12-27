@@ -9,6 +9,9 @@ answers. Three design choices matter:
   the text units first shows which part of a node to distrust.
 - Independent sources are counted, not documents. Documents from one source, or
   that nearly repeat each other, count once.
+- Only sources listed as reliable can support or contradict other text. Anyone
+  can add documents under new names, so unlisted sources never outvote anything,
+  however many agree.
 - Signals are combined as log-odds, so one with nothing to say (0.5) leaves the
   score unchanged, and any signal can be switched off by setting its weight to 0.
 
@@ -174,7 +177,14 @@ def score_text_units(
     titles_by_unit, units_by_title = _entity_links(tables.entities, texts)
 
     sources, flagged_documents = _document_info(documents, config)
-    listed = {name.casefold(): r for name, r in config.source_reliability.items()}
+    # Without the source signal, every source is equally reliable everywhere.
+    use_sources = config.source_weight > 0
+    listed = (
+        {name.casefold(): r for name, r in config.source_reliability.items()}
+        if use_sources
+        else {}
+    )
+    unlisted = config.default_source_reliability if use_sources else _NEUTRAL
     unit_documents: dict[str, str] = {}
     source: dict[str, str] = {}
     reliability: dict[str, float] = {}
@@ -182,7 +192,7 @@ def score_text_units(
         all_ids, tables.text_units["document_id"].astype(str), strict=True
     ):
         name = sources.get(document_id, document_id)
-        value = listed.get(name.casefold(), config.default_source_reliability)
+        value = listed.get(name.casefold(), unlisted)
         # Identical text has one id, even in several documents. It is as good as
         # its best source, or copying a document would take away its standing.
         if unit_id not in source or value > reliability[unit_id]:
@@ -208,32 +218,37 @@ def score_text_units(
     conflicts = _find_conflicts(texts, titles_by_unit, source, related)
     supporters = _find_supporters(tables.relationships, texts, group, conflicts)
 
+    vouched = {
+        unit_id
+        for unit_id in unit_ids
+        if listed.get(source[unit_id].casefold(), _NEUTRAL) > _NEUTRAL
+    }
     corroboration: dict[str, float] = {}
-    evidence: dict[str, float] = {}
+    support: dict[str, float] = {}
     for unit_id in unit_ids:
         # The most reliable text unit speaks for its whole group.
         by_group: dict[str, float] = {}
-        for other in supporters[unit_id]:
+        for other in supporters[unit_id] & vouched:
             by_group[group[other]] = max(
                 by_group.get(group[other], 0.0), reliability[other]
             )
         corroboration[unit_id] = 0.5 + 0.4 * (1 - 0.5 ** sum(by_group.values()))
-        evidence[unit_id] = _odds(reliability[unit_id]) + sum(
-            _odds(r) for r in by_group.values()
-        )
+        support[unit_id] = sum(_odds(r) for r in by_group.values())
 
-    # With equal evidence on both sides there is no telling who is right, so
-    # the score stays neutral.
-    consistency = {
-        unit_id: min(
+    # Contradictions only lower the score, and only when a reliable source is
+    # behind them. With equal evidence on both sides there is no telling who is
+    # right, so the score stays neutral.
+    consistency: dict[str, float] = {}
+    for unit_id in unit_ids:
+        own = _odds(reliability[unit_id]) + support[unit_id]
+        against = max(
             (
-                evidence[unit_id] / (evidence[unit_id] + evidence[other])
+                support[other] + (_odds(reliability[other]) if other in vouched else 0)
                 for other in conflicts[unit_id]
             ),
-            default=_NEUTRAL,
+            default=0.0,
         )
-        for unit_id in unit_ids
-    }
+        consistency[unit_id] = min(_NEUTRAL, own / (own + against))
 
     scores = pd.DataFrame(
         {

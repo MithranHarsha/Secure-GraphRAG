@@ -146,7 +146,7 @@ Next steps:
 
 ### Experimental: trust scoring against false documents
 
-An attacker who can add a few false documents may change the answers. Local search can score how far to trust each piece of text, ignore what scores low, and rebuild the graph nodes it contaminated. The score uses the source's reliability, prompt injection findings, agreement between independent sources, and contradictions.
+An attacker who can add a few false documents may change the answers. Local search can score how far to trust each piece of text, ignore what scores low, and rebuild the graph nodes it contaminated. The score uses the source's reliability, prompt injection findings, agreement with other reliable sources, and contradictions with them.
 
 It is off by default, and its effect has not been measured at a useful scale yet. To try it, name the input column that holds each document's source:
 
@@ -159,7 +159,7 @@ security:
       our-wiki: 0.9
 ```
 
-The [settings](./docs/config/yaml.md#security) list every option. Some false text will still get through: false documents that are reworded and listed under different sources look like independent agreement.
+The [settings](./docs/config/yaml.md#security) list every option. Only sources you list as reliable can support or contradict other text, because anyone can add documents under new names. With no sources listed, false statements get through.
 
 <details>
 <summary>Run the poisoning benchmark</summary>

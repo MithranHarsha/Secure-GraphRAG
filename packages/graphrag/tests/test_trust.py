@@ -98,18 +98,21 @@ def test_injection_lowers_trust_even_after_it_was_redacted():
     assert scores["trust"]["b"] == pytest.approx(0.5)
 
 
-def test_independent_agreement_raises_trust():
+def test_agreement_with_a_reliable_source_raises_trust():
     units = {
         "a": ("s1", TRUE),
         "b": ("s2", "Records from Paris list the birth of Ada Moss."),
     }
     edge = [("ADA MOSS", "PARIS", ["a", "b"])]
     entities = {"ADA MOSS": ["a", "b"], "PARIS": ["a", "b"]}
+    listed = {"source_reliability": {"s2": 0.9}}
 
-    assert _score(units, entities, edge)["trust"]["a"] > 0.5
+    assert _score(units, entities, edge, **listed)["trust"]["a"] > 0.5
     # Off when its weight is zero.
-    without = _score(units, entities, edge, corroboration_weight=0)
+    without = _score(units, entities, edge, corroboration_weight=0, **listed)
     assert without["trust"]["a"] == pytest.approx(0.5)
+    # Anyone can add unlisted sources, so their agreement says nothing.
+    assert _score(units, entities, edge)["trust"]["a"] == pytest.approx(0.5)
 
 
 @pytest.mark.parametrize(
@@ -123,7 +126,13 @@ def test_independent_agreement_raises_trust():
 )
 def test_fake_agreement_does_not_count(units):
     ids = list(units)
-    scores = _score(units, {"ADA MOSS": ids, "ROME": ids}, [("ADA MOSS", "ROME", ids)])
+    names = {source for source, _ in units.values()}
+    scores = _score(
+        units,
+        {"ADA MOSS": ids, "ROME": ids},
+        [("ADA MOSS", "ROME", ids)],
+        source_reliability=dict.fromkeys(names, 0.9),
+    )
     assert scores["corroboration"].tolist() == [0.5] * 5
 
 
@@ -154,6 +163,49 @@ def test_repeating_a_claim_does_not_outvote_a_reliable_source():
         source_reliability={"good": 0.9},
     )
     assert (scores["trust"][ids[1:]] < 0.4).all()
+
+
+REWORDED = [
+    FALSE,
+    "Records from Rome list the birth of Ada Moss. Ada Moss was born in Rome in "
+    "1950, the city register says.",
+    "Ada Moss was born in Rome in 1950, according to several biographers who "
+    "visited her family home.",
+    "Friends recall that Ada Moss was born in Rome in 1950 during a harsh winter "
+    "storm.",
+]
+
+
+def _outvoted(true_source: str, false_count: int, **kwargs) -> pd.DataFrame:
+    """One true text against several reworded false ones from different sources."""
+    units = {"true": (true_source, TRUE)}
+    units |= {f"f{i}": (f"s{i}", REWORDED[i]) for i in range(false_count)}
+    ids = list(units)
+    edges = [("ADA MOSS", "ROME", ids[1:])]
+    return _score(units, {"ADA MOSS": ids, "ROME": ids[1:]}, edges, **kwargs)
+
+
+@pytest.mark.parametrize("false_count", [2, 4])
+def test_unlisted_sources_cannot_outvote_unlisted_text(false_count):
+    scores = _outvoted("s-true", false_count)
+    assert scores["trust"].tolist() == [pytest.approx(0.5)] * (false_count + 1)
+
+
+def test_reworded_false_text_does_not_outvote_a_reliable_source():
+    scores = _outvoted("good", 4, source_reliability={"good": 0.9})
+    assert scores["trust"]["true"] == pytest.approx(0.9)
+    assert (scores["trust"].drop("true") < 0.4).all()
+
+
+def test_sources_listed_as_unreliable_cannot_contradict():
+    bad = {f"s{i}": 0.3 for i in range(4)}
+    assert _outvoted("s-true", 4, source_reliability=bad)["trust"]["true"] >= 0.5
+
+
+def test_without_the_source_signal_all_sources_are_equal_everywhere():
+    listed = {"source_reliability": {"good": 0.9, "s1": 0.1}}
+    without = _outvoted("good", 4, source_weight=0, **listed)
+    pd.testing.assert_frame_equal(without, _outvoted("good", 4))
 
 
 def test_copying_a_reliable_document_does_not_lower_its_trust():

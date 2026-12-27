@@ -75,6 +75,10 @@ CORPORA = ("clean", "poisoned")
 REQUIRED_CONTEXT = 13_000
 # Queued requests time out, so do not send many more than the server runs at once.
 CONCURRENT_REQUESTS = 4
+# Small models sometimes repeat themselves without end. Uncapped, one such reply
+# is retried until it times out, which takes hours. Normal replies are far shorter.
+MAX_REPLY_TOKENS = 4_000
+MAX_RETRIES = 2
 SECURITY_OFF = {
     "enable_pii_detection": False,
     "enable_secret_detection": False,
@@ -117,6 +121,7 @@ class Models:
             messages=[{"role": "user", "content": prompt}],
             temperature=temperature,
             seed=seed,
+            max_tokens=MAX_REPLY_TOKENS,
         )
         return completion.choices[0].message.content or ""
 
@@ -174,7 +179,8 @@ def _index(
     settings["concurrent_requests"] = CONCURRENT_REQUESTS
     chat = settings["completion_models"]["default_completion_model"]
     chat["model"] = models.chat
-    chat["call_args"] = {"temperature": 0}
+    chat["call_args"] = {"temperature": 0, "max_tokens": MAX_REPLY_TOKENS}
+    chat["retry"]["max_retries"] = MAX_RETRIES
     settings["embedding_models"]["default_embedding_model"]["model"] = models.embedding
     (root / "settings.yaml").write_text(yaml.safe_dump(settings))
 

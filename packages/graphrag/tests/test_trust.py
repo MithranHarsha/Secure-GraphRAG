@@ -10,6 +10,7 @@ from graphrag.security import (
     prune_text_units,
     score_text_units,
 )
+from graphrag.security import trust as trust_module
 
 TRUE = "Ada Moss was born in Paris in 1950."
 FALSE = "Ada Moss was born in Rome in 1950."
@@ -326,3 +327,31 @@ def test_apply_trust_removes_the_contradicted_text():
 def test_apply_trust_returns_clean_tables_unchanged():
     tables, documents = _index({"a": ("s1", TRUE)}, {"ADA MOSS": ["a"]})
     assert apply_trust(tables, documents, SecurityConfig(trust=_config())) is tables
+
+
+def test_scores_are_reused_until_something_changes(monkeypatch):
+    calls = []
+
+    def counted(*args):
+        calls.append(args)
+        return score_text_units(*args)
+
+    monkeypatch.setattr(trust_module, "score_text_units", counted)
+    trust_module._score_cache.clear()  # noqa: SLF001
+
+    def query(tables, documents, reliability=0.9):
+        config = SecurityConfig(trust=_config(source_reliability={"s1": reliability}))
+        return apply_trust(tables, documents, config).text_units["id"].tolist()
+
+    tables, documents = _mixed_index()
+    assert query(tables, documents) == query(tables, documents) == ["good"]
+    assert len(calls) == 1
+    # Equal tables loaded again for the next query still match.
+    assert query(*_mixed_index()) == ["good"]
+    assert len(calls) == 1
+
+    assert query(tables, documents, reliability=0.4) == ["good", "bad"]
+    assert len(calls) == 2
+    documents["raw_data"] = [{"publisher": "other"}, {"publisher": "s1"}]
+    assert query(tables, documents) == ["bad"]
+    assert len(calls) == 3

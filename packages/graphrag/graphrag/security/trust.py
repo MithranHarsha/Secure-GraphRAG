@@ -21,13 +21,15 @@ Everything here is plain text and graph processing. No model is called.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import logging
 import math
 import re
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from dataclasses import dataclass, field, replace
 from itertools import combinations
+from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 import pandas as pd
@@ -48,6 +50,11 @@ SIGNALS = ("source", "risk", "corroboration", "consistency")
 MAX_UNITS_PER_ENTITY = 100
 # Rebuilt descriptions are limited to this many sentences.
 MAX_DESCRIPTION_SENTENCES = 5
+# Scores of this many indexes and settings are kept in memory.
+MAX_CACHED_SCORES = 4
+
+_score_cache: OrderedDict[str, pd.DataFrame] = OrderedDict()
+_score_cache_lock = Lock()
 
 _FLAGGED_RISK = 0.1
 _NEUTRAL = 0.5
@@ -138,7 +145,7 @@ def apply_trust(
     config: SecurityConfig,
 ) -> LocalSearchTables:
     """Remove what low-trust text units contributed to the search tables."""
-    scores = score_text_units(tables, documents, config.trust)
+    scores = _cached_scores(tables, documents, config.trust)
     distrusted = set(scores.index[scores["trust"] < config.trust.threshold])
     if not distrusted:
         return tables
@@ -158,6 +165,50 @@ def apply_trust(
 
 
 # --- Scoring -----------------------------------------------------------------
+
+
+def _cached_scores(
+    tables: LocalSearchTables, documents: pd.DataFrame | None, config: TrustConfig
+) -> pd.DataFrame:
+    """Score the text units, or reuse the scores if nothing they use changed."""
+    key = _fingerprint(tables, documents, config)
+    with _score_cache_lock:
+        if key in _score_cache:
+            _score_cache.move_to_end(key)
+            return _score_cache[key]
+    scores = score_text_units(tables, documents, config)
+    with _score_cache_lock:
+        _score_cache[key] = scores
+        if len(_score_cache) > MAX_CACHED_SCORES:
+            _score_cache.popitem(last=False)
+    return scores
+
+
+def _fingerprint(
+    tables: LocalSearchTables, documents: pd.DataFrame | None, config: TrustConfig
+) -> str:
+    """Hash everything that score_text_units reads."""
+    digest = hashlib.sha256(config.model_dump_json().encode())
+    for frame, columns in (
+        (tables.text_units, ("id", "text", "document_id")),
+        (tables.entities, ("title", "text_unit_ids")),
+        (tables.relationships, ("text_unit_ids",)),
+        (documents, ("id", "title", "raw_data", "security_findings")),
+    ):
+        for column in columns:
+            digest.update(f"\0{column}\0".encode())
+            if frame is None or column not in frame.columns:
+                continue
+            for value in frame[column]:
+                # Long arrays are shortened by str(), so join their items.
+                text = (
+                    str(value)
+                    if value is None or isinstance(value, float | str | dict)
+                    else "\1".join(map(str, value))
+                )
+                digest.update(text.encode())
+                digest.update(b"\0")
+    return digest.hexdigest()
 
 
 def score_text_units(

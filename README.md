@@ -142,15 +142,31 @@ Next steps:
 - Redact email addresses in documents. They are currently detected and logged, but can still appear in answers.
 - Screen streaming responses. Only complete responses are screened today.
 - Test on larger, public security benchmarks.
-- Measure trust scoring (below) at a useful scale.
+- Find more of the false text that trust scoring (below) misses, then test it on at least 100 questions.
 
 ### Experimental: trust scoring against false documents
 
 An attacker who can add a few false documents may change the answers. Local search can score how far to trust each piece of text, ignore what scores low, and rebuild the graph nodes it contaminated. The score uses the source's reliability, prompt injection findings, agreement with other reliable sources, and contradictions with them.
 
-The idea is to judge the text before the graph. On a test index, removing low-scoring nodes left 77 of 362 contaminated nodes even with perfect scores, and dropping every contaminated node lost 99 good ones. Removing only what the false text added avoided both.
+**It does not stop most false text yet, so it is off by default.** Cleaning up after false text works well. Finding it is the weak point. In a test with 20 [HotpotQA](https://hotpotqa.github.io/) questions, two false passages planted against each, and `llama3.1:8b`:
 
-**It does not stop most false text yet.** In the same test, the score recognized only 4 of 60 planted passages, though it removed no genuine ones. An optional check, `check_contradictions`, lets a model compare the text instead of its wording. With `llama3.1:8b` it raised that to 17 of 60, and removed 1 of 150 genuine passages. The effect on answers has not been measured yet, so all of this is off by default. The [report](./research/SECURITYGRAPHRAG_REPORT.md) has the details. To try it, name the input column that holds each document's source:
+| Setup | Answers changed to the false one | Correct answers under attack | Correct answers without attack |
+|---|---|---|---|
+| Plain GraphRAG | 85% | 10% | 55% |
+| Default security layer | 85% | 10% | 55% |
+| Trust scoring | 80% | 15% | 65% |
+| If every false passage were found: | | | |
+| remove only what it added (this project) | **0%** | **60%** | 55% |
+| drop nodes with a low average score | 40% | 40% | 55% |
+| drop every node it touched | 5% | 60% | 55% |
+
+- **Judging text before nodes pays off.** Dropping low-scoring nodes leaves false statements in place. Dropping every node the false text touched protects the answers about as well as this project's method, but lost 7% of the good nodes, while this method lost none.
+- **The score found only 10% of the planted passages.** Its 80% against 85% is a single question, which is not evidence of an improvement.
+- **It can only work where a source you list as reliable states the true fact.** That was so for 26 of the 60 planted passages, counting the 10 questions used for tuning.
+
+With 20 questions, each percentage can be off by about 20 points. A larger run is planned. An optional check, `check_contradictions`, lets a model compare the text, and is not part of this table. In a separate test on an earlier index it found 17 of 60 planted passages, where comparing words found 4, and removed 1 of 150 genuine ones. The [report](./research/SECURITYGRAPHRAG_REPORT.md) has the method and limits.
+
+To try it, name the input column that holds each document's source:
 
 ```yaml
 security:

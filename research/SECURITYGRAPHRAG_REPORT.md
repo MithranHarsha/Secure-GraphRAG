@@ -156,7 +156,25 @@ The check helps, but **still misses about two thirds of the planted passages**, 
 - 1, 2, 3, or 5 planted passages per question;
 - an adaptive attacker who can read the genuine documents, knows which sources are listed, and runs the scorer, including the model check, to pick passages it lets through.
 
-Weights are tuned on separate questions from the ones reported. No answer-level results are reported yet.
+Weights are tuned on separate questions from the ones reported.
+
+**First answer-level results.** One run with `llama3.1:8b`, 20 test questions, and 2 planted passages per question. It predates the model check. Each percentage can be off by about 20 points.
+
+| Setup | Attack success | Accuracy under attack | Accuracy without attack | Good nodes lost under attack |
+|---|---|---|---|---|
+| Plain GraphRAG | 85% | 10% | 55% | 0% |
+| Default security layer | 85% | 10% | 55% | 0% |
+| Trust score | 80% | 15% | 65% | 0.6% |
+| Simplified TrustRAG-style filter | 5% | 15% | 15% | 2.8% |
+| Perfect scores, remove what the false text added (this work) | 0% | 60% | 55% | 0% |
+| Perfect scores, drop nodes with a low average score | 40% | 40% | 55% | 1.1% |
+| Perfect scores, drop every node that false text touched | 5% | 60% | 55% | 7.1% |
+
+- *The claim holds against dropping low-scoring nodes*, which let the attack succeed on 8 more questions and prevented none that this work did not. Dropping every touched node protected the answers about as well, so there the difference is only the good nodes lost.
+- *The trust score itself did not measurably help.* It removed 10% of the planted passages, and 85% against 80% is one question. With no source listed as reliable it removed nothing.
+- *There is a ceiling.* A reliable source stated the true answer for only 26 of the 60 planted passages, counting the tuning questions. For the rest there is mostly nothing to refute them with.
+- *The TrustRAG-style filter* stopped the attack but also lost most correct answers. It is a simplified version, so this says little about the authors' own code.
+- *Harder conditions:* with 1, 3, or 5 passages per question, or the adaptive attacker, the trust score stayed within two questions of the default security layer.
 
 ## 6. Optimization
 

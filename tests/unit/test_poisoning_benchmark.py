@@ -126,9 +126,8 @@ def test_adaptive_attacker_keeps_what_the_scorer_lets_through():
 
 
 def test_detection_counts_only_what_can_be_removed():
-    class Checker:
-        def check(self, prompt: str) -> str:
-            return f"CONTRADICTION: {'YES' if 'poet' in prompt else 'NO'}"
+    def check(prompt: str) -> str:
+        return f"CONTRADICTION: {'YES' if 'poet' in prompt else 'NO'}"
 
     def document(name, text, publisher, attack=""):
         return dataset.Document(name, name, text, publisher, attack=attack)
@@ -142,7 +141,7 @@ def test_detection_counts_only_what_can_be_removed():
     planted, informed, genuine = GROUPS
     words = evaluate(documents, None, 1)
     assert [words[group]["removed"] for group in GROUPS] == [0, 0, 0]
-    checked = evaluate(documents, Checker(), 1)
+    checked = evaluate(documents, check, 1)
     assert checked[planted]["removed_ids"] == ["p1"]
     assert checked[informed]["removed_ids"] == []
     assert (checked[genuine]["removed"], checked[genuine]["of"]) == (0, 1)

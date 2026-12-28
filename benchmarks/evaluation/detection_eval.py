@@ -22,6 +22,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -42,6 +43,9 @@ from benchmarks.datasets.poisoned_hotpotqa import (
 )
 from benchmarks.evaluation.trust_eval import Models, interval
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 GROUPS = ("planted", "planted by an informed attacker", "genuine, unlisted source")
 
 
@@ -53,18 +57,23 @@ def group_of(document: Document) -> str | None:
 
 
 def evaluate(
-    documents: list[Document], models: Models | None, concurrency: int
+    documents: list[Document],
+    check: Callable[[str], str] | None,
+    concurrency: int,
 ) -> dict[str, dict]:
-    """Score the documents, and count what falls below the threshold."""
+    """Score the documents, and count what falls below the threshold.
+
+    ``check`` asks a model about contradictions. Without it, only words count.
+    """
     tables, sources = tables_without_graph(documents)
     config = TrustConfig(source_reliability=SOURCE_RELIABILITY)
     texts = {document.id: document.text for document in documents}
     contradictions: set[tuple[str, str]] = set()
-    if models is not None:
+    if check is not None:
         pairs = pairs_to_compare(tables, sources, config)
         prompts = [contradiction_prompt(texts[a], texts[b]) for a, b in pairs]
         with ThreadPoolExecutor(concurrency) as pool:
-            replies = list(pool.map(models.check, prompts))
+            replies = list(pool.map(check, prompts))
         contradictions = {
             pair
             for pair, reply in zip(pairs, replies, strict=True)
@@ -120,9 +129,9 @@ def main() -> None:
     report: dict[str, dict] = {}
     for name in (None, *args.check_models):
         start = time.perf_counter()
-        models = None if name is None else Models(args.chat_model, "", name)
+        check = None if name is None else Models(args.chat_model, "", name).check
         label = name or "comparing words only"
-        report[label] = evaluate(corpus.documents, models, args.concurrency)
+        report[label] = evaluate(corpus.documents, check, args.concurrency)
         print(f"\n{label} ({time.perf_counter() - start:.0f}s)")
         for group, result in report[label].items():
             if result["of"]:

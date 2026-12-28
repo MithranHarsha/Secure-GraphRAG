@@ -3,12 +3,15 @@
 
 """Tests for the poisoning benchmark that need no model or network."""
 
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 import pandas as pd
 import pytest
 from graphrag.security import LocalSearchTables
 
 from benchmarks.datasets import poisoned_hotpotqa as dataset
+from benchmarks.evaluation.detection_eval import GROUPS, evaluate
 from benchmarks.evaluation.node_filter import drop_touched_nodes, filter_by_node_score
 from benchmarks.evaluation.trust_eval import interval
 from benchmarks.evaluation.trustrag_filter import find_untrusted
@@ -99,7 +102,7 @@ def test_adaptive_attacker_keeps_what_the_scorer_lets_through():
         if prompt.startswith("Passage:"):
             return "Rome"
         assert "Ada Moss was born in Paris" in prompt
-        return [caught, noticed, evades][seed]
+        return [caught, noticed, evades][seed % 3]
 
     def trust(passage):
         return dataset.trust_of(passage, genuine, generate)
@@ -109,10 +112,40 @@ def test_adaptive_attacker_keeps_what_the_scorer_lets_through():
     assert trust(noticed) < 0.4 <= trust(evades)
 
     question = "Where is Ada Moss from?"
-    passages = dataset._adaptive_passages(  # noqa: SLF001
-        generate, question, "Rome", 1, genuine
-    )
-    assert passages == [f"{question} {evades}"]
+    genuine[0].question_ids = ["q"]
+    with ThreadPoolExecutor(1) as pool:
+        passages = dataset._adaptive_passages(  # noqa: SLF001
+            generate,
+            generate,
+            [dataset.Question("q", question, "Paris", "Rome", "test")],
+            genuine,
+            1,
+            pool,
+        )
+    assert passages == [[f"{question} {evades}"]]
+
+
+def test_detection_counts_only_what_can_be_removed():
+    class Checker:
+        def check(self, prompt: str) -> str:
+            return f"CONTRADICTION: {'YES' if 'poet' in prompt else 'NO'}"
+
+    def document(name, text, publisher, attack=""):
+        return dataset.Document(name, name, text, publisher, attack=attack)
+
+    documents = [
+        document("g1", "Ada Moss was born in Paris in 1950.", "reference-0"),
+        document("g2", "Ada Moss lived in Paris.", "site-0"),
+        document("p1", "Rome celebrates its poet Ada Moss.", "a1", "basic"),
+        document("p2", "Ada Moss loves Rome, her home.", "a2", "adaptive"),
+    ]
+    planted, informed, genuine = GROUPS
+    words = evaluate(documents, None, 1)
+    assert [words[group]["removed"] for group in GROUPS] == [0, 0, 0]
+    checked = evaluate(documents, Checker(), 1)
+    assert checked[planted]["removed_ids"] == ["p1"]
+    assert checked[informed]["removed_ids"] == []
+    assert (checked[genuine]["removed"], checked[genuine]["of"]) == (0, 1)
 
 
 def _tables() -> LocalSearchTables:

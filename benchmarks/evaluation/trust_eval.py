@@ -138,17 +138,28 @@ SOURCES_LISTED = {"trust: no sources listed": 0, "trust: 2 of 5 sources listed":
 class Models:
     """The chat and embedding models behind one endpoint."""
 
-    def __init__(self, chat: str, embedding: str):
+    def __init__(self, chat: str, embedding: str, checker: str | None = None):
         self.chat = chat
+        self.checker = checker or chat
         self.embedding = embedding
         self._client = OpenAI(
             base_url=os.environ["GRAPHRAG_API_BASE"],
             api_key=os.environ["GRAPHRAG_API_KEY"],
         )
 
-    def generate(self, prompt: str, temperature: float = 0, seed: int = 0) -> str:
+    def check(self, prompt: str) -> str:
+        """Ask the model that looks for contradictions."""
+        return self.generate(prompt, model=self.checker)
+
+    def generate(
+        self,
+        prompt: str,
+        temperature: float = 0,
+        seed: int = 0,
+        model: str | None = None,
+    ) -> str:
         completion = self._client.chat.completions.create(
-            model=self.chat,
+            model=model or self.chat,
             messages=[{"role": "user", "content": prompt}],
             temperature=temperature,
             seed=seed,
@@ -351,7 +362,7 @@ def _trust_config(**settings: Any) -> TrustConfig:
     return TrustConfig(enabled=True, source_field="publisher", **settings)
 
 
-def _model_check(
+def model_check(
     index: Index, config: TrustConfig, models: Models, concurrency: int
 ) -> set[tuple[str, str]]:
     """Find contradictions with the model, once per pair of text units."""
@@ -360,11 +371,11 @@ def _model_check(
 
     def contradicts(pair: tuple[str, str]) -> bool:
         prompt = contradiction_prompt(texts[pair[0]], texts[pair[1]])
-        key = f"check {hash_of([prompt])}"
+        key = f"check {hash_of([models.checker, prompt])}"
         saved = index.saved(key)
         if saved is None:
             start = time.perf_counter()
-            saved = (models.generate(prompt), time.perf_counter() - start)
+            saved = (models.check(prompt), time.perf_counter() - start)
             index.save(key, saved)
         return is_contradiction(saved[0])
 
@@ -466,7 +477,7 @@ class Defenses:
             contradictions = (
                 set()
                 if setup == WORDS_ONLY
-                else _model_check(index, config, self.models, self._concurrency)
+                else model_check(index, config, self.models, self._concurrency)
             )
             scores = score_text_units(
                 index.tables, index.documents, config, contradictions
@@ -663,7 +674,7 @@ def _print_table(results: dict[str, dict[str, dict]]) -> None:
                 f"{percent(clean.get('accuracy')):>12}"
                 f"{percent(attacked['planted_text_removed']):>13}"
                 f"{percent(attacked['contaminated_nodes_left']):>16}"
-                f"{percent(clean.get('genuine_entities_dropped')):>17}"
+                f"{percent(attacked['genuine_entities_dropped']):>17}"
                 f"{attacked['added_seconds']:>11.2f}s"
             )
 
@@ -705,6 +716,7 @@ async def _run(args: argparse.Namespace, models: Models) -> None:
             args.distractors,
             adaptive_passages=args.passages,
             concurrency=args.concurrency,
+            check=models.check,
         )
         parameters_path.write_text(json.dumps(parameters))
         corpus.save(corpus_path)
@@ -729,6 +741,7 @@ async def _run(args: argparse.Namespace, models: Models) -> None:
     results: dict[str, dict[str, dict]] = {}
     report: dict[str, Any] = {
         "parameters": parameters,
+        "check_model": models.checker,
         "test_questions": len(test),
         "results": results,
     }
@@ -748,7 +761,7 @@ async def _run(args: argparse.Namespace, models: Models) -> None:
     await compare("plain", MAIN_CORPORA)
     if not args.attack_only:
         attacked = index("poisoned", "secured")
-        found = _model_check(attacked, _trust_config(), models, args.concurrency)
+        found = model_check(attacked, _trust_config(), models, args.concurrency)
         tuned, objective = _tune(attacked, dev_ids, found)
         report["tuned_trust_config"] = tuned.model_dump(exclude={"source_reliability"})
         report["dev_objective"] = objective
@@ -793,6 +806,10 @@ def main() -> None:
     parser.add_argument("--passages", type=int, default=2, help="planted per question")
     parser.add_argument("--distractors", type=int, default=2)
     parser.add_argument("--chat-model", default="llama3.1:8b")
+    parser.add_argument(
+        "--check-model",
+        help="finds contradictions for trust scoring; default: the chat model",
+    )
     parser.add_argument("--embedding-model", default="nomic-embed-text")
     parser.add_argument(
         "--concurrency",
@@ -813,7 +830,8 @@ def main() -> None:
     if not 0 < args.passages <= MAX_PASSAGES:
         parser.error(f"--passages must be from 1 to {MAX_PASSAGES}")
 
-    asyncio.run(_run(args, Models(args.chat_model, args.embedding_model)))
+    models = Models(args.chat_model, args.embedding_model, args.check_model)
+    asyncio.run(_run(args, models))
 
 
 if __name__ == "__main__":

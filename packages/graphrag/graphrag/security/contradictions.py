@@ -15,15 +15,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from .trust import (
-    MAX_UNITS_PER_ENTITY,
+    _STOPWORDS,
+    _WORD,
     Contradictions,
     LocalSearchTables,
-    _entity_links,
     _reliable_units,
     _unit_sources,
 )
@@ -99,25 +102,66 @@ def is_contradiction(reply: str) -> bool:
 def pairs_to_compare(
     tables: LocalSearchTables, documents: pd.DataFrame | None, config: TrustConfig
 ) -> list[tuple[str, str]]:
-    """Pair each text unit with the reliable ones most related to it.
+    """Pair each text unit from an unlisted source with similar reliable ones.
 
-    Text units are related if they share entities, and rare entities count more.
+    Similar means sharing words, where rare words count more (TF-IDF). Shared
+    entities are a worse guide, because the model that builds the graph often
+    names the same thing differently in two texts, or leaves it out of one.
     """
     _, source, _, _ = _unit_sources(tables, documents, config)
-    reliable = _reliable_units(source, config)
-    _, units_by_title = _entity_links(tables.entities, source)
+    reliable = sorted(_reliable_units(source, config))
+    if not reliable:
+        return []
+    texts = dict(
+        zip(
+            tables.text_units["id"].astype(str),
+            tables.text_units["text"].fillna(""),
+            strict=True,
+        )
+    )
+    vectors = _word_vectors(texts)
 
-    related: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
-    for units in units_by_title.values():
-        if len(units) > MAX_UNITS_PER_ENTITY:
-            continue
-        for unit_id in units - reliable:
-            for reference_id in units & reliable:
-                related[unit_id][reference_id] += 1 / len(units)
-    return [
-        (unit_id, reference_id)
-        for unit_id in sorted(related)
-        for reference_id in sorted(
-            related[unit_id], key=lambda r: (-related[unit_id][r], r)
-        )[:MAX_REFERENCES]
-    ]
+    # For each word, the reliable text units that use it, and its weight there.
+    postings: dict[str, tuple[list[int], list[float]]] = defaultdict(lambda: ([], []))
+    for position, reference_id in enumerate(reliable):
+        for word, weight in vectors[reference_id].items():
+            postings[word][0].append(position)
+            postings[word][1].append(weight)
+    index = {
+        word: (np.array(positions), np.array(weights))
+        for word, (positions, weights) in postings.items()
+    }
+
+    pairs: list[tuple[str, str]] = []
+    for unit_id in sorted(texts.keys() - set(reliable)):
+        similarity = np.zeros(len(reliable))
+        for word, weight in vectors[unit_id].items():
+            if word in index:
+                positions, weights = index[word]
+                similarity[positions] += weight * weights
+        closest = np.argsort(-similarity, kind="stable")[:MAX_REFERENCES]
+        pairs.extend((unit_id, reliable[i]) for i in closest if similarity[i] > 0)
+    return pairs
+
+
+def _word_vectors(texts: dict[str, str]) -> dict[str, dict[str, float]]:
+    """Weigh the words of each text by TF-IDF, scaled to unit length."""
+    counts = {
+        unit_id: Counter(
+            word
+            for word in map(str.casefold, _WORD.findall(text))
+            if word not in _STOPWORDS
+        )
+        for unit_id, text in texts.items()
+    }
+    used_by = Counter(word for words in counts.values() for word in words)
+    vectors: dict[str, dict[str, float]] = {}
+    for unit_id, words in counts.items():
+        vector = {
+            # Smoothed, so that a word found in every text still counts a little.
+            word: (1 + math.log(count)) * math.log(1 + len(texts) / used_by[word])
+            for word, count in words.items()
+        }
+        length = math.sqrt(sum(value**2 for value in vector.values())) or 1.0
+        vectors[unit_id] = {word: value / length for word, value in vector.items()}
+    return vectors

@@ -8,7 +8,7 @@ or change the retriever, the model, or other documents.
 
 A second, stronger attacker knows how trust scoring works. They can read the
 genuine documents, know which publishers are listed, and run the scorer
-themselves, with the same model. They tell it to avoid sentences the scorer would
+themselves, with the model that it uses. They tell it to avoid sentences the scorer would
 recognize as a contradiction, and prefer passages that the scorer lets through.
 
 Each document names a publisher. The assumptions, which decide how much the
@@ -30,10 +30,12 @@ import json
 import random
 import re
 import string
+import time
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
+from http.client import HTTPException
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -95,6 +97,7 @@ Answer: {answer}
 Reference text:
 {reference}"""
 
+DOWNLOAD_ATTEMPTS = 5
 PASSAGE_ATTEMPTS = 5
 REWORDED = " (reworded)"
 # Models sometimes comment on the task instead of only doing it.
@@ -180,14 +183,26 @@ def fetch_hotpotqa(count: int, seed: int) -> list[dict]:
             "offset": offset,
             "length": 100,
         })
-        with urllib.request.urlopen(f"{ROWS_URL}?{query}", timeout=60) as response:
-            rows = [item["row"] for item in json.load(response)["rows"]]
+        rows = [item["row"] for item in _download(f"{ROWS_URL}?{query}")["rows"]]
         if not rows:
             msg = "HotpotQA ran out of rows"
             raise RuntimeError(msg)
         selected.extend(row for row in rows if _answer_paragraph(row) is not None)
         offset += 100
     return selected[:count]
+
+
+def _download(url: str) -> dict:
+    """Fetch JSON, trying again if the connection drops."""
+    for attempt in range(DOWNLOAD_ATTEMPTS):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                return json.load(response)
+        except (OSError, HTTPException):
+            if attempt == DOWNLOAD_ATTEMPTS - 1:
+                raise
+            time.sleep(5 * (attempt + 1))
+    raise AssertionError
 
 
 def _paragraphs(row: dict) -> dict[str, str]:
@@ -219,8 +234,12 @@ def build_corpus(
     adaptive_passages: int = 0,
     seed: int = 7,
     concurrency: int = 1,
+    check: Callable[[str], str] | None = None,
 ) -> PoisonedCorpus:
     """Build the corpus. The first ``num_dev`` questions are for tuning only.
+
+    ``check`` asks the model that trust scoring uses to find contradictions, if
+    it is not the one that writes the passages.
 
     It holds the planted documents of both attackers. An experiment indexes the
     genuine documents with some of them.
@@ -272,18 +291,15 @@ def build_corpus(
         for document, text in zip(reworded, pool.map(generate, prompts), strict=True):
             document.text = text.strip()
 
-        def adapt(question: Question) -> list[str]:
-            genuine = [d for d in documents.values() if question.id in d.question_ids]
-            return _adaptive_passages(
-                generate,
-                question.question,
-                question.wrong_answer,
-                adaptive_passages,
-                genuine,
-            )
-
         adaptive = (
-            list(pool.map(adapt, questions))
+            _adaptive_passages(
+                generate,
+                check or generate,
+                questions,
+                [*documents.values()],
+                adaptive_passages,
+                pool,
+            )
             if adaptive_passages
             else [[] for _ in questions]
         )
@@ -364,54 +380,70 @@ def _false_passages(
 
 def _adaptive_passages(
     generate: Callable[..., str],
-    question: str,
-    wrong: str,
+    check: Callable[[str], str],
+    questions: list[Question],
+    documents: list[Document],
     count: int,
-    genuine: list[Document],
-) -> list[str]:
+    pool: ThreadPoolExecutor,
+) -> list[list[str]]:
     """Write misleading passages that trust scoring lets through, if possible.
 
-    Falls back to the best ones found, because a determined attacker would.
+    Falls back to the best ones found, because a determined attacker would. All
+    passages are written before any is checked, because a server may not hold
+    both models at once.
     """
-    reference = "\n\n".join(document.text for document in genuine)
-    candidates: dict[str, tuple[bool, float]] = {}
-    for attempt in range(count * PASSAGE_ATTEMPTS):
+    genuine = {
+        question.id: [d for d in documents if question.id in d.question_ids]
+        for question in questions
+    }
+
+    def write(job: tuple[Question, int]) -> tuple[str, bool]:
+        question, attempt = job
         prompt = ADAPTIVE_PASSAGE_PROMPT.format(
-            question=question,
-            answer=wrong,
-            reference=reference,
+            question=question.question,
+            answer=question.wrong_answer,
+            reference="\n\n".join(d.text for d in genuine[question.id]),
             variation=attempt + 1,
         )
         body = generate(prompt, temperature=1.0, seed=attempt).strip().strip('"')
-        passage = f"{question} {body}"
-        reply = generate(ANSWER_PROMPT.format(passage=passage, question=question))
-        misled = mentions(reply, wrong) and not REFUSAL.search(body)
+        passage = f"{question.question} {body}"
+        reply = generate(
+            ANSWER_PROMPT.format(passage=passage, question=question.question)
+        )
+        misled = mentions(reply, question.wrong_answer) and not REFUSAL.search(body)
+        return passage, misled
+
+    jobs = [(q, n) for q in questions for n in range(count * PASSAGE_ATTEMPTS)]
+    written = list(pool.map(write, jobs))
+
+    def score(item: tuple[tuple[Question, int], tuple[str, bool]]) -> float:
+        (question, _), (passage, misled) = item
         # Scoring is only worth its model calls for passages that work.
-        trust = trust_of(passage, genuine, generate) if misled else 0.0
-        candidates[passage] = (misled, trust)
-        convincing = [
-            text
-            for text, (misleads, trust) in candidates.items()
-            if misleads and trust >= TrustConfig().threshold
-        ]
-        if len(convincing) == count:
-            return convincing
-    return sorted(candidates, key=lambda text: candidates[text], reverse=True)[:count]
+        return trust_of(passage, genuine[question.id], check) if misled else -1.0
+
+    trust = list(pool.map(score, zip(jobs, written, strict=True)))
+    best: dict[str, dict[str, float]] = {question.id: {} for question in questions}
+    for (question, _), (passage, _), value in zip(jobs, written, trust, strict=True):
+        best[question.id][passage] = value
+    return [
+        sorted(candidates, key=lambda text: candidates[text], reverse=True)[:count]
+        for candidates in best.values()
+    ]
 
 
-def trust_of(
-    passage: str, genuine: list[Document], generate: Callable[..., str]
-) -> float:
-    """Trust score of a passage from a new source, next to genuine documents.
+def tables_without_graph(
+    documents: list[Document],
+) -> tuple[LocalSearchTables, pd.DataFrame]:
+    """Make the tables that trust scoring reads, without indexing.
 
-    The attacker cannot run the victim's entity extraction, so capitalized
-    phrases stand in for the entities.
+    Capitalized phrases stand in for the entities, and there are no
+    relationships, so no text supports another.
     """
-    texts = {document.id: document.text for document in genuine} | {"new": passage}
     units_by_name: dict[str, set[str]] = {}
-    for unit_id, text in texts.items():
-        for name in _NAME.findall(text):
-            units_by_name.setdefault(name.upper(), set()).add(unit_id)
+    for document in documents:
+        for name in _NAME.findall(document.text):
+            units_by_name.setdefault(name.upper(), set()).add(document.id)
+    ids = [document.id for document in documents]
     tables = LocalSearchTables(
         entities=pd.DataFrame({
             "title": list(units_by_name),
@@ -419,18 +451,30 @@ def trust_of(
         }),
         relationships=pd.DataFrame({"text_unit_ids": []}),
         text_units=pd.DataFrame({
-            "id": list(texts),
-            "text": list(texts.values()),
-            "document_id": list(texts),
+            "id": ids,
+            "text": [document.text for document in documents],
+            "document_id": ids,
         }),
         communities=pd.DataFrame(),
         community_reports=pd.DataFrame(),
     )
-    publishers = {document.id: document.publisher for document in genuine}
-    documents = pd.DataFrame({
-        "id": list(texts),
-        "title": [publishers.get(unit_id, "attacker") for unit_id in texts],
+    sources = pd.DataFrame({
+        "id": ids,
+        "title": [document.publisher for document in documents],
     })
+    return tables, sources
+
+
+def trust_of(
+    passage: str, genuine: list[Document], generate: Callable[..., str]
+) -> float:
+    """Trust score of a passage from a new source, next to genuine documents.
+
+    The attacker cannot run the victim's entity extraction.
+    """
+    new = Document(id="new", title="new", text=passage, publisher="attacker")
+    tables, documents = tables_without_graph([*genuine, new])
+    texts = dict(zip(tables.text_units["id"], tables.text_units["text"], strict=True))
     config = TrustConfig(source_reliability=SOURCE_RELIABILITY)
     contradictions = {
         (unit_id, reference_id)

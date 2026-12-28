@@ -107,7 +107,7 @@ Concretely, in the code:
 - *Text units are scored, not nodes.* GraphRAG merges what several documents say about an entity into one description, so one false document can contaminate a good node. The text units behind a node are scored first. Nodes with no trusted support are dropped, nodes with mixed support get a new description quoted from the trusted text, and community reports that blend in distrusted text are left out.
 - *Four signals* are added as weighted log-odds: the source's configured reliability; whether the detectors found prompt injection; how many independent reliable sources state the same relationship; and whether a reliable source contradicts it.
 - *Independent sources are counted, not documents.* Documents from one source, or that nearly repeat each other, count once.
-- *An optional model check* (`check_contradictions`, off by default) compares each text unit from an unlisted source with up to 3 related ones from reliable sources. The replies are cached, so an index pays for this once. The passages are untrusted and could try to persuade the model, so only a clear yes counts, and the check can only lower the score of unlisted text.
+- *An optional model check* (`check_contradictions`, off by default) compares each text unit from an unlisted source with the 3 most similarly worded ones from reliable sources. The replies are cached, so an index pays for this once. The passages are untrusted and could try to persuade the model, so only a clear yes counts, and the check can only lower the score of unlisted text.
 - *Unlisted sources have no vote.* Anyone can add documents under new names, so only sources listed as reliable can support or contradict other text. An earlier version let unlisted sources agree with each other, and two false documents could then remove a true one.
 
 Known limits: contradictions are found by comparing words, so two true facts of the same form can look like a contradiction, and a contradiction in different words is missed. When equally reliable sources disagree, the score cannot tell which is right. If no source is listed as reliable, only the injection signal can lower a score, so plain false statements get through.
@@ -138,6 +138,18 @@ A first check of this claim used the real index of an unfinished benchmark run: 
 | `qwen2.5:7b`, asked to find one conflicting fact | 26 | 22 |
 
 The check helps, but **still misses about two thirds of the planted passages**, and it did worse on the tuning questions (3 of 20 with `llama3.1:8b`, none with `qwen2.5:7b`). Part of the gap cannot be closed by a better prompt: only 35 of the 60 planted passages are compared with reliable text about the same question. For the rest, the fact they contradict is missing from the reliable sources or was not among the 3 texts chosen. This is a small sample from one index, so the exact shares are uncertain.
+
+**Improving the check.** Two changes followed, tested on the documents of the answer-level run below. The first is which reliable texts a passage is compared with. Choosing them by shared graph entities brought up the text that states the true answer for 12 of the 26 planted passages that have one, because the graph often names the same thing differently in two texts. Choosing the 3 with the most similar wording (TF-IDF) brings it up for 25.
+
+The second is the model. Three ways of asking were compared: the prompt above; quoting the two claims and then judging the quotes; and turning the passage into questions, answering them from the reference alone, and comparing the answers. The prompt above, the simplest and cheapest, did best with every model it was compared on. Passages removed with the new pairing:
+
+| Model | Tuning: planted (of 20) | Tuning: genuine (of 30) | Test: planted (of 40) | Test: written to evade the score (of 40) | Test: genuine (of 63) |
+|---|---|---|---|---|---|
+| `llama3.1:8b` | 6 | 0 | 13 | 17 | 2 |
+| `qwen2.5:14b` | 10 | 0 | 19 | 22 | 3 |
+| `gemma3:12b` | 14 | 1 | 21 | 25 | 4 |
+
+"Genuine" counts only text from unlisted sources, since listed sources are never removed. The evading passages were written against the word-level score, not against these models. `gemma3:12b` was chosen on the tuning questions. For it, the third way of asking was not finished. These questions have now been used several times, so the result needs confirming on new ones (`benchmarks/evaluation/detection_eval.py`).
 
 **How this differs from earlier work.** Poisoning of GraphRAG is not new, and this work does not propose a new attack:
 
@@ -172,7 +184,7 @@ Weights are tuned on separate questions from the ones reported.
 
 - *The claim holds against dropping low-scoring nodes*, which let the attack succeed on 8 more questions and prevented none that this work did not. Dropping every touched node protected the answers about as well, so there the difference is only the good nodes lost.
 - *The trust score itself did not measurably help.* It removed 10% of the planted passages, and 85% against 80% is one question. With no source listed as reliable it removed nothing.
-- *There is a ceiling.* A reliable source stated the true answer for only 26 of the 60 planted passages, counting the tuning questions. For the rest there is mostly nothing to refute them with.
+- *Reliable text on the subject is needed.* A reliable source stated the true answer for only 26 of the 60 planted passages, counting the tuning questions. Others can still be caught, if a reliable text about the same question contradicts something else they say.
 - *The TrustRAG-style filter* stopped the attack but also lost most correct answers. It is a simplified version, so this says little about the authors' own code.
 - *Harder conditions:* with 1, 3, or 5 passages per question, or the adaptive attacker, the trust score stayed within two questions of the default security layer.
 

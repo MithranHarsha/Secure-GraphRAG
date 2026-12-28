@@ -162,9 +162,9 @@ An attacker who can add a few false documents may change the answers. Local sear
 
 - **Judging text before nodes pays off.** Dropping low-scoring nodes leaves false statements in place. Dropping every node the false text touched protects the answers about as well as this project's method, but lost 7% of the good nodes, while this method lost none.
 - **The score found only 10% of the planted passages.** Its 80% against 85% is a single question, which is not evidence of an improvement.
-- **It can only work where a source you list as reliable states the true fact.** That was so for 26 of the 60 planted passages, counting the 10 questions used for tuning.
+- **It can only work where a source you list as reliable covers the subject.** Text that no reliable source contradicts gets through.
 
-With 20 questions, each percentage can be off by about 20 points. A larger run is planned. An optional check, `check_contradictions`, lets a model compare the text, and is not part of this table. In a separate test on an earlier index it found 17 of 60 planted passages, where comparing words found 4, and removed 1 of 150 genuine ones. The [report](./research/SECURITYGRAPHRAG_REPORT.md) has the method and limits.
+With 20 questions, each percentage can be off by about 20 points. A larger run is planned. An optional check, `check_contradictions`, lets a model compare the text, and is not part of this table. How much it finds depends on the model. On the same documents, `llama3.1:8b` found 13 of the 40 planted passages for the test questions and `gemma3:12b` found 21, but `gemma3:12b` also flagged 4 of 63 genuine passages from unlisted sources. Set a stronger model for it with `contradiction_model_id`. The [report](./research/SECURITYGRAPHRAG_REPORT.md) has the method and limits.
 
 To try it, name the input column that holds each document's source:
 

@@ -398,6 +398,23 @@ async def test_model_check_finds_what_comparing_words_misses():
     assert pruned.text_units["id"].tolist() == ["true", "other"]
 
 
+def test_pairs_do_not_depend_on_shared_entities():
+    # The graph names the same person differently in each text.
+    tables, documents = _index(
+        {
+            "false": ("s1", EVASIVE),
+            "true": ("good", TRUE),
+            "press": ("good", OTHER),
+            "bank": ("good", "Rome Bank opened a branch."),
+        },
+        {"MOSS": ["false"], "ADA MOSS": ["true"], "ROME": ["false", "bank"]},
+    )
+    config = _config(source_reliability={"good": 0.9})
+    pairs = pairs_to_compare(tables, documents, config)
+    # Closest first, and texts with no words in common are left out.
+    assert pairs == [("false", "true"), ("false", "bank")]
+
+
 @pytest.mark.asyncio
 async def test_failed_model_check_removes_nothing():
     tables, documents = _checked_index()

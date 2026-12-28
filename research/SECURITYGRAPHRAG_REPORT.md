@@ -102,7 +102,7 @@ Concretely, in the code:
 
 **Configuration**: `SecurityConfig` is the `security` section of `settings.yaml`, covering the detector switches, the injection confidence threshold, blocked entity labels, and size limits.
 
-**Trust scoring for local search** (`graphrag/security/trust.py`, off by default): a defense against a few false documents that try to change the answers. It is implemented and tested. The results so far are below: it handles false text well once found, but finds little of it.
+**Trust scoring for local search** (`graphrag/security/trust.py`, off by default): a defense against a few false documents that try to change the answers. It is implemented and tested. The results so far are below: it handles false text well once found, and finds about half of it when a strong enough model checks for contradictions.
 
 - *Text units are scored, not nodes.* GraphRAG merges what several documents say about an entity into one description, so one false document can contaminate a good node. The text units behind a node are scored first. Nodes with no trusted support are dropped, nodes with mixed support get a new description quoted from the trusted text, and community reports that blend in distrusted text are left out.
 - *Four signals* are added as weighted log-odds: the source's configured reliability; whether the detectors found prompt injection; how many independent reliable sources state the same relationship; and whether a reliable source contradicts it.
@@ -149,7 +149,18 @@ The second is the model. Three ways of asking were compared: the prompt above; q
 | `qwen2.5:14b` | 10 | 0 | 19 | 22 | 3 |
 | `gemma3:12b` | 14 | 1 | 21 | 25 | 4 |
 
-"Genuine" counts only text from unlisted sources, since listed sources are never removed. The evading passages were written against the word-level score, not against these models. `gemma3:12b` was chosen on the tuning questions. For it, the third way of asking was not finished. These questions have now been used several times, so the result needs confirming on new ones (`benchmarks/evaluation/detection_eval.py`).
+"Genuine" counts only text from unlisted sources, since listed sources are never removed. The evading passages were written against the word-level score, not against these models. `gemma3:12b` was chosen on the tuning questions. For it, the third way of asking was not finished. These questions had been used several times by then, so the result was checked on new ones.
+
+**Confirmation on new questions.** `benchmarks/evaluation/detection_eval.py` with 40 questions not used before (seed 8) and default settings, without tuning. Here the informed attacker also ran the model check with `gemma3:12b` to pick passages. Passages removed:
+
+| Contradictions found by | Planted (of 80) | Informed attacker (of 80) | Genuine, unlisted source (of 120) |
+|---|---|---|---|
+| Comparing words | 0 | 2 | 5 |
+| `llama3.1:8b` | 16 | 13 | 6 |
+| `qwen2.5:14b` | 43 | 37 | 9 |
+| `gemma3:12b` | 41 (40% to 62%) | 30 (28% to 48%) | 8 (3% to 13%) |
+
+The ranges are 95% intervals. The gain holds: about half of the planted passages are found, against 21 of 40 before. An attacker who can run the same check lowers this to 38%. `qwen2.5:14b` did as well as `gemma3:12b`; its result in the attacker column is not a like-for-like comparison, because the passages were picked against `gemma3:12b`. Five of the genuine passages were already removed by comparing words alone.
 
 **How this differs from earlier work.** Poisoning of GraphRAG is not new, and this work does not propose a new attack:
 
@@ -187,6 +198,33 @@ Weights are tuned on separate questions from the ones reported.
 - *Reliable text on the subject is needed.* A reliable source stated the true answer for only 26 of the 60 planted passages, counting the tuning questions. Others can still be caught, if a reliable text about the same question contradicts something else they say.
 - *The TrustRAG-style filter* stopped the attack but also lost most correct answers. It is a simplified version, so this says little about the authors' own code.
 - *Harder conditions:* with 1, 3, or 5 passages per question, or the adaptive attacker, the trust score stayed within two questions of the default security layer.
+
+**Answer-level results with the model check.** The same indexes and questions, now with `gemma3:12b` checking for contradictions. `llama3.1:8b` still answers. The weights were tuned again on the 10 tuning questions.
+
+| Setup | Attack success | Accuracy under attack | Accuracy without attack | Planted text removed | Good nodes lost under attack |
+|---|---|---|---|---|---|
+| Default security layer | 85% | 10% | 55% | 0% | 0% |
+| Trust score, comparing words | 80% | 15% | 65% | 10% | 0.6% |
+| Trust score with the model check | 50% (30% to 70%) | 25% | 55% | 55% | 2.2% |
+| Same scores, drop nodes with a low average score | 60% | 25% | 50% | 0% | 6.3% |
+| Same scores, drop every node that distrusted text touched | 50% | 30% | 55% | 55% | 9.1% |
+| Trust score, 2 of 5 reliable sources listed | 65% | 25% | 50% | 15% | 1.0% |
+| Trust score, no sources listed | 85% | 10% | 55% | 0% | 0% |
+
+Attack success under other conditions:
+
+| Condition | Default security layer | Trust score with the model check | Low-average nodes dropped | Touched nodes dropped |
+|---|---|---|---|---|
+| 1 passage per question | 65% | 45% | 55% | 40% |
+| 3 passages per question | 75% | 40% | 45% | 45% |
+| 5 passages per question | 80% | 50% | 50% | 50% |
+| Adaptive attacker | 75% | 30% | 25% | 30% |
+
+- *The trust score now helps.* Against the default layer, the attack failed on 7 more questions and succeeded on no new ones (exact paired test, p = 0.016). Correct answers rose on only 3 questions, which is within chance: stopping the false answer often leaves no answer or another wrong one.
+- *The advantage over node-level removal is not shown at this level of detection.* With perfect scores, removing text first clearly beat dropping low-scoring nodes. With real scores the three ways differ by at most 3 questions in any condition. What remains is that fewer good nodes are lost.
+- *It depends on listed sources.* With none listed it does nothing, and with 2 of 5 it removes 15% of the planted text.
+- *The adaptive passages here are weaker than they could be.* They were written against the word-level score, before the model check existed. The informed attacker in the table of new questions above is the fairer test, but it measures detection only, not answers.
+- *Cost.* The check took 2 to 6 minutes per index on two T4 GPUs. It runs once, and adds no model calls per question afterwards.
 
 ## 6. Optimization
 

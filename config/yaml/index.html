@@ -2067,9 +2067,32 @@
 <li><code>graphml</code> <strong>bool</strong> - Export graph snapshot to GraphML.</li>
 <li><code>raw_graph</code> <strong>bool</strong> - Export raw extracted graph before merging.</li>
 </ul>
+<h3 id="security">security</h3>
+<p>Screening of documents, graph rows, queries, and responses. Everything is on by default.</p>
+<h4 id="fields_17">Fields</h4>
+<ul>
+<li><code>enable_pii_detection</code> <strong>bool</strong> - Scan for email addresses, phone numbers, credit cards, and IP addresses.</li>
+<li><code>enable_secret_detection</code> <strong>bool</strong> - Scan for API keys, tokens, passwords, and private keys.</li>
+<li><code>enable_prompt_injection_detection</code> <strong>bool</strong> - Scan for prompt injection attempts.</li>
+<li><code>enable_entity_filtering</code> <strong>bool</strong> - Drop sensitive entities, and the relationships connected to them, from the graph.</li>
+<li><code>blocked_entity_labels</code> <strong>list[str]</strong> - Entity types that are never stored in the graph.</li>
+<li><code>prompt_injection_threshold</code> <strong>float</strong> - The minimum confidence, from 0 to 1, for a prompt injection match to count. default=<code>0.65</code></li>
+<li><code>max_document_size_mb</code> <strong>int</strong> - Documents larger than this are skipped. default=<code>50</code></li>
+<li><code>max_findings_per_document</code> <strong>int</strong> - The maximum number of findings listed in a report. Redaction always covers every finding. default=<code>1000</code></li>
+<li><code>trust</code> - Experimental trust scoring for local search. Text with a low score is ignored, and so is what it added to the graph.</li>
+<li><code>enabled</code> <strong>bool</strong> - Turn trust scoring on. default=<code>false</code></li>
+<li><code>threshold</code> <strong>float</strong> - Text units that score below this are ignored. 0.5 is neutral. default=<code>0.4</code></li>
+<li><code>source_field</code> <strong>str|None</strong> - The input column that names a document's source. By default, each file is its own source.</li>
+<li><code>source_reliability</code> <strong>dict[str, float]</strong> - How reliable each known source is, from 0 to 1. Only sources above 0.5 can support or contradict other text, so list the ones you trust.</li>
+<li><code>default_source_reliability</code> <strong>float</strong> - The reliability of sources that are not listed. default=<code>0.5</code></li>
+<li><code>duplicate_similarity</code> <strong>float</strong> - Text units that share this fraction of their words count as one source. default=<code>0.6</code></li>
+<li><code>check_contradictions</code> <strong>bool</strong> - Let a model compare text from unlisted sources with text from reliable ones. This finds more contradictions than comparing words, but takes up to 3 short calls per text unit on the first query. The replies are kept in the <code>cache</code>. default=<code>false</code></li>
+<li><code>contradiction_model_id</code> <strong>str</strong> - Name of the model definition to use for that. default=<code>default_completion_model</code></li>
+<li><code>source_weight</code>, <code>risk_weight</code>, <code>corroboration_weight</code>, <code>consistency_weight</code> <strong>float</strong> - How strongly each signal moves the score. 0 turns it off. default=<code>1.0</code></li>
+</ul>
 <h2 id="query">Query</h2>
 <h3 id="local_search">local_search</h3>
-<h4 id="fields_17">Fields</h4>
+<h4 id="fields_18">Fields</h4>
 <ul>
 <li><code>prompt</code> <strong>str</strong> - The prompt file to use.</li>
 <li><code>completion_model_id</code> <strong>str</strong> - Name of the model definition to use for Chat Completion calls.</li>
@@ -2082,7 +2105,7 @@
 <li><code>max_context_tokens</code> <strong>int</strong> - The maximum tokens to use building the request context.</li>
 </ul>
 <h3 id="global_search">global_search</h3>
-<h4 id="fields_18">Fields</h4>
+<h4 id="fields_19">Fields</h4>
 <ul>
 <li><code>map_prompt</code> <strong>str</strong> - The global search mapper prompt to use.</li>
 <li><code>reduce_prompt</code> <strong>str</strong> - The global search reducer to use.</li>
@@ -2098,7 +2121,7 @@
 <li><code>dynamic_search_max_level</code> <strong>int</strong> - The maximum level of community hierarchy to consider if none of the processed communities are relevant.</li>
 </ul>
 <h3 id="drift_search">drift_search</h3>
-<h4 id="fields_19">Fields</h4>
+<h4 id="fields_20">Fields</h4>
 <ul>
 <li><code>prompt</code> <strong>str</strong> - The prompt file to use.</li>
 <li><code>reduce_prompt</code> <strong>str</strong> - The reducer prompt file to use.</li>
@@ -2125,7 +2148,7 @@
 <li><code>local_search_llm_max_gen_completion_tokens</code> <strong>int</strong> - The maximum number of generated tokens for the LLM in local search. Only use for o-series models.</li>
 </ul>
 <h3 id="basic_search">basic_search</h3>
-<h4 id="fields_20">Fields</h4>
+<h4 id="fields_21">Fields</h4>
 <ul>
 <li><code>prompt</code> <strong>str</strong> - The prompt file to use.</li>
 <li><code>completion_model_id</code> <strong>str</strong> - Name of the model definition to use for Chat Completion calls.</li>

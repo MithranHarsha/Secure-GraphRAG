@@ -35,6 +35,7 @@ from graphrag.config.models.snapshots_config import SnapshotsConfig
 from graphrag.config.models.summarize_descriptions_config import (
     SummarizeDescriptionsConfig,
 )
+from graphrag.security.config import SecurityConfig
 
 
 class GraphRagConfig(BaseModel):
@@ -229,6 +230,12 @@ class GraphRagConfig(BaseModel):
         default=SnapshotsConfig(),
     )
     """The snapshots configuration to use."""
+
+    security: SecurityConfig = Field(
+        description="The security screening configuration to use.",
+        default=SecurityConfig(),
+    )
+    """The security screening configuration to use."""
 
     local_search: LocalSearchConfig = Field(
         description="The local search configuration.", default=LocalSearchConfig()

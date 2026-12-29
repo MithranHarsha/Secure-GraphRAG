@@ -111,6 +111,13 @@ class DocumentSecurityGuard:
             extension=extension,
         )
 
+    def validate_text(self, text: str) -> None:
+        """Validate only the type and size of the text."""
+        if not isinstance(text, str):
+            msg = "document text must be a string"
+            raise TypeError(msg)
+        self._validate_size(text)
+
     def _validate_size(self, text: str) -> None:
         """Validate document size using UTF-8 encoded bytes."""
         size_bytes = len(text.encode("utf-8"))

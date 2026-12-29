@@ -4,17 +4,19 @@
 """A module containing run_workflow method definition."""
 
 import logging
-from dataclasses import asdict
+from dataclasses import asdict, fields
 
 import pandas as pd
 from graphrag_input.input_reader import InputReader
 from graphrag_input.input_reader_factory import create_input_reader
+from graphrag_input.text_document import TextDocument
 from graphrag_storage.tables.table_provider import TableProvider
 
 from graphrag.config.models.graph_rag_config import GraphRagConfig
 from graphrag.index.typing.context import PipelineRunContext
 from graphrag.index.typing.workflow import WorkflowFunctionOutput
 from graphrag.index.update.incremental_index import get_delta_docs
+from graphrag.security import DocumentScreener, SecurityPipeline
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +34,8 @@ async def run_workflow(
     output = await load_update_documents(
         input_reader,
         context.previous_table_provider,
+        security_pipeline=SecurityPipeline(config.security),
+        callbacks=context.callbacks,
     )
 
     logger.info("Final # of update rows loaded: %s", len(output))
@@ -49,10 +53,24 @@ async def run_workflow(
 async def load_update_documents(
     input_reader: InputReader,
     previous_table_provider: TableProvider,
+    security_pipeline: SecurityPipeline | None = None,
+    callbacks=None,
 ) -> pd.DataFrame:
-    """Load and parse update-only input documents into a standard format."""
-    input_documents = [asdict(doc) async for doc in input_reader]
-    input_documents = pd.DataFrame(input_documents)
+    """Load and parse update-only input documents into a standard format.
+
+    Documents are screened before the comparison with the previous run,
+    because that run stored screened titles.
+    """
+    rows = [asdict(doc) async for doc in input_reader]
+    if security_pipeline is not None:
+        screener = DocumentScreener(security_pipeline)
+        rows = [row for row in map(screener.screen, rows) if row is not None]
+        screener.report(callbacks)
+
+    # Naming the columns keeps the frame usable when no documents are left.
+    input_documents = pd.DataFrame(
+        rows, columns=pd.Index([field.name for field in fields(TextDocument)])
+    )
     input_documents["human_readable_id"] = input_documents.index
     if "raw_data" not in input_documents.columns:
         input_documents["raw_data"] = pd.Series(dtype="object")

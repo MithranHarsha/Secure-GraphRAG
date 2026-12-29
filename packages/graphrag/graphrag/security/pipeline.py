@@ -30,18 +30,18 @@ class SecurityPipelineResult:
     Attributes
     ----------
     report:
-        Aggregated security findings.
+        Findings for reporting, most severe first, capped at
+        ``max_findings_per_document``.
     assessment:
         Overall risk assessment and recommended action.
+    findings:
+        Every finding, uncapped. Use these for redaction.
     """
 
     report: SecurityReport
     assessment: RiskAssessment
 
-    @property
-    def findings(self) -> list[SecurityFinding]:
-        """All findings produced by the pipeline."""
-        return self.report.findings
+    findings: list[SecurityFinding]
 
     @property
     def action(self) -> str:
@@ -84,7 +84,7 @@ class SecurityPipeline:
         )
 
         self.prompt_injection_detector = (
-            PromptInjectionDetector()
+            PromptInjectionDetector(self.config.prompt_injection_threshold)
             if self.config.enable_prompt_injection_detection
             else None
         )
@@ -118,57 +118,63 @@ class SecurityPipeline:
         DocumentTooLargeError
             If the document exceeds the configured size limit.
         """
-        document = self.document_guard.validate(
-            text=text,
-            document_name=document_name,
-        )
+        # Only the text is checked here. Titles are free-form (a CSV row is
+        # titled "file.csv (0)"), and empty text is simply free of findings.
+        self.document_guard.validate_text(text)
 
         findings: list[SecurityFinding] = []
 
         if self.pii_detector is not None:
-            findings.extend(self.pii_detector.scan(document.text))
+            findings.extend(self.pii_detector.scan(text))
 
         if self.secret_detector is not None:
-            findings.extend(self.secret_detector.scan(document.text))
+            findings.extend(self.secret_detector.scan(text))
 
         if self.prompt_injection_detector is not None:
-            findings.extend(self.prompt_injection_detector.scan(document.text))
-
-        if len(findings) > self.config.max_findings_per_document:
-            findings = findings[: self.config.max_findings_per_document]
-
-        report = SecurityReport(
-            document_name=document.document_name,
-            findings=findings,
-        )
+            findings.extend(self.prompt_injection_detector.scan(text))
 
         assessment = self.risk_engine.assess(findings)
+
+        # Cap only the report. Dropping findings before redaction would let
+        # the secrets past the cap through.
+        reported = sorted(
+            findings,
+            key=lambda finding: self.risk_engine.SEVERITY_WEIGHTS[finding.severity],
+            reverse=True,
+        )[: self.config.max_findings_per_document]
+        report = SecurityReport(document_name=document_name, findings=reported)
 
         return SecurityPipelineResult(
             report=report,
             assessment=assessment,
+            findings=findings,
         )
+
+
+def merged_spans(findings: list[SecurityFinding]) -> list[tuple[int, int]]:
+    """Return the text spans covered by findings, with overlaps merged."""
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(
+        (finding.start, finding.end)
+        for finding in findings
+        if finding.start is not None and finding.end is not None
+    ):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
 
 
 def sanitize_text(text: str, findings: list[SecurityFinding]) -> str:
     """
     Redact flagged spans out of text.
 
-    Each finding with a known ``start``/``end`` offset is replaced by a
-    fixed placeholder. Findings are applied back-to-front so that
-    earlier offsets stay valid as later spans are replaced.
+    Each span is replaced by a fixed placeholder. Overlapping spans are
+    merged first, and spans are applied back-to-front so that earlier
+    offsets stay valid as later spans are replaced.
     """
-    spans = sorted(
-        (
-            (finding.start, finding.end)
-            for finding in findings
-            if finding.start is not None and finding.end is not None
-        ),
-        key=lambda span: span[0],
-        reverse=True,
-    )
-
-    for start, end in spans:
+    for start, end in reversed(merged_spans(findings)):
         text = text[:start] + "[REDACTED]" + text[end:]
 
     return text

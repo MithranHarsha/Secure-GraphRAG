@@ -329,6 +329,21 @@ These are the settings used for Leiden hierarchical clustering of the graph to c
 - `graphml` **bool** - Export graph snapshot to GraphML.
 - `raw_graph` **bool** - Export raw extracted graph before merging.
 
+### security
+
+Screening of documents, graph rows, queries, and responses. Everything is on by default.
+
+#### Fields
+
+- `enable_pii_detection` **bool** - Scan for email addresses, phone numbers, credit cards, and IP addresses.
+- `enable_secret_detection` **bool** - Scan for API keys, tokens, passwords, and private keys.
+- `enable_prompt_injection_detection` **bool** - Scan for prompt injection attempts.
+- `enable_entity_filtering` **bool** - Drop sensitive entities, and the relationships connected to them, from the graph.
+- `blocked_entity_labels` **list[str]** - Entity types that are never stored in the graph.
+- `prompt_injection_threshold` **float** - The minimum confidence, from 0 to 1, for a prompt injection match to count. default=`0.65`
+- `max_document_size_mb` **int** - Documents larger than this are skipped. default=`50`
+- `max_findings_per_document` **int** - The maximum number of findings listed in a report. Redaction always covers every finding. default=`1000`
+
 ## Query
 
 ### local_search

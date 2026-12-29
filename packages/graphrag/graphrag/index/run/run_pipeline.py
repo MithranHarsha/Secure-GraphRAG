@@ -8,7 +8,7 @@ import logging
 import time
 from collections.abc import AsyncIterable
 from dataclasses import asdict
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 from graphrag_cache import create_cache
@@ -23,6 +23,7 @@ from graphrag.index.run.utils import create_run_context
 from graphrag.index.typing.context import PipelineRunContext
 from graphrag.index.typing.pipeline import Pipeline
 from graphrag.index.typing.pipeline_run_result import PipelineRunResult
+from graphrag.security import DocumentScreener
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,7 @@ async def run_pipeline(
 
         # if the user passes in a df directly, write directly to storage so we can skip finding/parsing later
         if input_documents is not None:
+            input_documents = _screen_dataframe(input_documents, config, callbacks)
             await delta_table_provider.write_dataframe("documents", input_documents)
             pipeline.remove("load_update_documents")
 
@@ -94,6 +96,7 @@ async def run_pipeline(
 
         # if the user passes in a df directly, write directly to storage so we can skip finding/parsing later
         if input_documents is not None:
+            input_documents = _screen_dataframe(input_documents, config, callbacks)
             await output_table_provider.write_dataframe("documents", input_documents)
             pipeline.remove("load_input_documents")
 
@@ -187,3 +190,22 @@ async def _copy_previous_output(
     for table_name in output_table_provider.list():
         table = await output_table_provider.read_dataframe(table_name)
         await previous_table_provider.write_dataframe(table_name, table)
+
+
+def _screen_dataframe(
+    documents: pd.DataFrame,
+    config: GraphRagConfig,
+    callbacks: WorkflowCallbacks,
+) -> pd.DataFrame:
+    """Screen caller-supplied documents, which skip the load workflows."""
+    screener = DocumentScreener.from_config(config.security)
+    records = cast("list[dict[str, Any]]", documents.to_dict("records"))
+    screened = [screener.screen(row) for row in records]
+    screener.report(callbacks)
+
+    kept = documents.loc[[row is not None for row in screened]].copy()
+    rows = [row for row in screened if row is not None]
+    for column in ("title", "text", "raw_data"):
+        if column in kept.columns:
+            kept[column] = [row[column] for row in rows]
+    return kept

@@ -273,3 +273,8 @@ Zaman
 Zhang
 svcacct
 unredacted
+hotpotqa
+Kaggle
+SimCSE
+simcse
+Grag

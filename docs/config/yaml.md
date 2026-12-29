@@ -343,6 +343,16 @@ Screening of documents, graph rows, queries, and responses. Everything is on by 
 - `prompt_injection_threshold` **float** - The minimum confidence, from 0 to 1, for a prompt injection match to count. default=`0.65`
 - `max_document_size_mb` **int** - Documents larger than this are skipped. default=`50`
 - `max_findings_per_document` **int** - The maximum number of findings listed in a report. Redaction always covers every finding. default=`1000`
+- `trust` - Experimental trust scoring for local search. Text with a low score is ignored, and so is what it added to the graph.
+  - `enabled` **bool** - Turn trust scoring on. default=`false`
+  - `threshold` **float** - Text units that score below this are ignored. 0.5 is neutral. default=`0.4`
+  - `source_field` **str|None** - The input column that names a document's source. By default, each file is its own source.
+  - `source_reliability` **dict[str, float]** - How reliable each known source is, from 0 to 1. Only sources above 0.5 can support or contradict other text, so list the ones you trust.
+  - `default_source_reliability` **float** - The reliability of sources that are not listed. default=`0.5`
+  - `duplicate_similarity` **float** - Text units that share this fraction of their words count as one source. default=`0.6`
+  - `check_contradictions` **bool** - Let a model compare text from unlisted sources with text from reliable ones. This finds more contradictions than comparing words, but takes up to 3 short calls per text unit on the first query. The replies are kept in the `cache`. default=`false`
+  - `contradiction_model_id` **str** - Name of the model definition to use for that. default=`default_completion_model`
+  - `source_weight`, `risk_weight`, `corroboration_weight`, `consistency_weight` **float** - How strongly each signal moves the score. 0 turns it off. default=`1.0`
 
 ## Query
 

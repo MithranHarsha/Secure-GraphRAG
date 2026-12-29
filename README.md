@@ -40,7 +40,11 @@ flowchart LR
 
 It is on by default and needs no configuration. Full indexing, incremental updates, and dataframes passed to the API are all screened. To tune it, add a [`security` section](./docs/config/yaml.md#security) to `settings.yaml`.
 
+Indexes built before you added this layer still hold whatever was in the documents. Re-index any data that may contain secrets.
+
 ## Results
+
+The detection, redaction, and scan speed results come from the current code. The leaked key comparison, the attack queries, and the share of indexing time were measured with a live LLM before the latest fixes, and have not been repeated yet.
 
 ### Same answers, without the leaked key
 
@@ -126,11 +130,93 @@ uv run python -m benchmarks.evaluation.plot_charts
 
 ## Scope and roadmap
 
-This is a research prototype, tested on a small set of documents and attacks written for this project. The [report](./research/SECURITYGRAPHRAG_REPORT.md) covers the method and limits in full. Next steps:
+This is a research prototype, tested on a small set of documents and attacks written for this project. The [report](./research/SECURITYGRAPHRAG_REPORT.md) covers the method and limits in full.
+
+Known limits:
+
+- Prompt injection is found by its wording. It looks for instructions, so an attack phrased as a description can slip through. In return, questions such as "How do attackers bypass authentication?" are answered.
+- Passwords are redacted only when assigned to a name and containing a digit, as in `password = hunter2`.
+
+Next steps:
 
 - Redact email addresses in documents. They are currently detected and logged, but can still appear in answers.
 - Screen streaming responses. Only complete responses are screened today.
 - Test on larger, public security benchmarks.
+- Test trust scoring (below) on at least 100 questions and with a second answering model, and find more of the false text it misses.
+
+### Experimental: trust scoring against false documents
+
+An attacker who can add a few false documents may change the answers. Local search can score how far to trust each piece of text, ignore what scores low, and rebuild the graph nodes it contaminated. The score uses the source's reliability, prompt injection findings, agreement with other reliable sources, and contradictions with them.
+
+**It stops some of these attacks, not most, so it is off by default.** Cleaning up after false text works well. Finding it is the weak point: with a model checking for contradictions, it finds about half. In a test with 20 [HotpotQA](https://hotpotqa.github.io/) questions, two false passages planted against each, and `llama3.1:8b`:
+
+| Setup | Answers changed to the false one | Correct answers under attack | Correct answers without attack |
+|---|---|---|---|
+| Plain GraphRAG | 85% | 10% | 55% |
+| Default security layer | 85% | 10% | 55% |
+| Trust scoring, comparing words only | 80% | 15% | 65% |
+| Trust scoring, with a model check (`gemma3:12b`) | **50%** | 25% | 55% |
+| If every false passage were found: | | | |
+| remove only what it added (this project) | **0%** | **60%** | 55% |
+| drop nodes with a low average score | 40% | 40% | 55% |
+| drop every node it touched | 5% | 60% | 55% |
+
+- **Judging text before nodes pays off.** Dropping low-scoring nodes leaves false statements in place. Dropping every node the false text touched protects the answers about as well as this project's method, but lost 7% of the good nodes, while this method lost none.
+- **The model check is what makes it work.** Without it, the score found 10% of the planted passages. With it, 55%, and the attack failed on 7 more of the 20 questions than with the default layer.
+- **With real scores, the advantage over dropping nodes is small.** Dropping low-scoring nodes gave 60% and dropping every touched node 50%, too close to call. The difference is in good nodes lost: 2% here, against 6% and 9%.
+- **It can only work where a source you list as reliable covers the subject.** Text that no reliable source contradicts gets through.
+
+With 20 questions, each percentage can be off by about 20 points. A larger run is planned.
+
+The model check is the `check_contradictions` option, and how much it finds depends on the model. On 40 other questions, not used while developing it:
+
+| Model that checks | Planted passages found (of 80) | Written to get past the check (of 80) | Genuine passages wrongly flagged (of 120) |
+|---|---|---|---|
+| None, comparing words only | 0 | 2 | 5 |
+| `llama3.1:8b` | 16 | 13 | 6 |
+| `qwen2.5:14b` | 43 | 37 | 9 |
+| `gemma3:12b` | 41 | 30 | 8 |
+
+Set a stronger model for it with `contradiction_model_id`. The attacker in the third column tested passages against `gemma3:12b`. The wrongly flagged passages come from sources not listed as reliable; listed ones are never removed. The [report](./research/SECURITYGRAPHRAG_REPORT.md) has the method and limits.
+
+To try it, name the input column that holds each document's source:
+
+```yaml
+security:
+  trust:
+    enabled: true
+    check_contradictions: true  # up to 3 short model calls per piece of text, once
+    source_field: publisher
+    source_reliability:
+      our-wiki: 0.9
+```
+
+The [settings](./docs/config/yaml.md#security) list every option. Only sources you list as reliable can support or contradict other text, because anyone can add documents under new names. With no sources listed, false statements get through.
+
+<details>
+<summary>Run the poisoning benchmark</summary>
+
+It plants false passages for [HotpotQA](https://hotpotqa.github.io/) questions, then compares plain GraphRAG, the default security layer, trust scoring with its signals removed in turn, dropping whole nodes, and [TrustRAG](https://arxiv.org/abs/2501.00879). It also varies the number of false passages and listed sources, and includes an attacker who knows how the score works.
+
+The easiest way is the [Kaggle notebook](./benchmarks/kaggle_trust_eval.ipynb), which sets up everything on a free GPU. Its default of 120 questions needs several sessions of up to 10 hours. Each one saves its work: to continue, add the last session's output as an input of a new notebook with the same settings. For a trial of about an hour, set `QUESTIONS = 5` and `DEV_QUESTIONS = 2`. To run it yourself, start [Ollama](https://ollama.com/) with a larger context window, because the default cuts long prompts:
+
+```bash
+OLLAMA_CONTEXT_LENGTH=16384 ollama serve
+```
+
+Then, in another terminal:
+
+```bash
+ollama pull llama3.1:8b
+ollama pull nomic-embed-text
+export GRAPHRAG_API_BASE=http://localhost:11434/v1 GRAPHRAG_API_KEY=ollama
+uv run python -m benchmarks.evaluation.trust_eval --work-dir /tmp/trust --attack-only
+uv run python -m benchmarks.evaluation.trust_eval --work-dir /tmp/trust
+```
+
+The first run measures the attack alone. If it rarely works, there is nothing to defend against. The second adds the defenses and reuses the finished work, as does restarting an interrupted run. Add `--answer-model` to a finished run to see whether another model answers differently from the same indexes, and `--conditions` to choose which other attacks to test. To include the TrustRAG authors' own code, follow [these steps](./benchmarks/evaluation/trustrag_original.py) and add `--trustrag-dir`.
+
+</details>
 
 ## Built on Microsoft GraphRAG
 

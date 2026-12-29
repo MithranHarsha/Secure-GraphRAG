@@ -102,6 +102,130 @@ Concretely, in the code:
 
 **Configuration**: `SecurityConfig` is the `security` section of `settings.yaml`, covering the detector switches, the injection confidence threshold, blocked entity labels, and size limits.
 
+**Trust scoring for local search** (`graphrag/security/trust.py`, off by default): a defense against a few false documents that try to change the answers. It is implemented and tested. The results so far are below: it handles false text well once found, and finds about half of it when a strong enough model checks for contradictions.
+
+- *Text units are scored, not nodes.* GraphRAG merges what several documents say about an entity into one description, so one false document can contaminate a good node. The text units behind a node are scored first. Nodes with no trusted support are dropped, nodes with mixed support get a new description quoted from the trusted text, and community reports that blend in distrusted text are left out.
+- *Four signals* are added as weighted log-odds: the source's configured reliability; whether the detectors found prompt injection; how many independent reliable sources state the same relationship; and whether a reliable source contradicts it.
+- *Independent sources are counted, not documents.* Documents from one source, or that nearly repeat each other, count once.
+- *An optional model check* (`check_contradictions`, off by default) compares each text unit from an unlisted source with the 3 most similarly worded ones from reliable sources. The replies are cached, so an index pays for this once. The passages are untrusted and could try to persuade the model, so only a clear yes counts, and the check can only lower the score of unlisted text.
+- *Unlisted sources have no vote.* Anyone can add documents under new names, so only sources listed as reliable can support or contradict other text. An earlier version let unlisted sources agree with each other, and two false documents could then remove a true one.
+
+Known limits: contradictions are found by comparing words, so two true facts of the same form can look like a contradiction, and a contradiction in different words is missed. When equally reliable sources disagree, the score cannot tell which is right. If no source is listed as reliable, only the injection signal can lower a score, so plain false statements get through.
+
+**The claim.** *GraphRAG blends what several documents say into one node, so a defense should judge the text before the nodes. Judging whole nodes either keeps false statements inside good nodes or throws the good nodes away.*
+
+A first check of this claim used the real index of an unfinished benchmark run: 150 genuine and 60 planted HotpotQA passages, indexed with `llama3.1:8b`. Planted text reached 362 of 1,543 nodes, and 99 of those also had genuine support. No model answered questions here, so this measures the graph, not the answers.
+
+| Text scores | What is removed | Contaminated nodes left (of 362) | Good nodes lost (of 1,280) |
+|---|---|---|---|
+| Perfect | What the false text added (this work) | 0 | 0 |
+| Perfect | Nodes with a low average score | 77 | 22 |
+| Perfect | Every node that false text touched | 0 | 99 |
+| Trust score | What the false text added (this work) | 342 | 0 |
+| Trust score | Nodes with a low average score | 344 | 0 |
+| Trust score | Every node that false text touched | 331 | 13 |
+
+"Perfect" means the scores were told which text was planted. The zeros in the first row follow from the design; the finding is how much the two node-level alternatives cost. The lower half shows the present weakness: **the trust score recognized only 4 of the 60 planted passages**, though it removed no genuine ones. Its word-level contradiction check misses most false passages, because they rarely repeat the form of the true sentence. Removing false text works. Finding it by comparing words does not, which is why the model check was added afterwards. The model check is not part of this table.
+
+**The model check** was then tested on the same index, with three prompts and two models. The prompt was chosen on the 10 tuning questions, where the one now used was the only one to find planted passages without removing genuine ones. On the other 20 questions:
+
+| Contradictions found by | Planted passages removed (of 40) | Genuine passages removed (of 100) |
+|---|---|---|
+| Comparing words | 4 | 0 |
+| `llama3.1:8b`, prompt now used | 14 | 1 |
+| `qwen2.5:7b`, prompt now used | 8 | 1 |
+| `llama3.1:8b`, asked to find one conflicting fact | 31 | 43 |
+| `qwen2.5:7b`, asked to find one conflicting fact | 26 | 22 |
+
+The check helps, but **still misses about two thirds of the planted passages**, and it did worse on the tuning questions (3 of 20 with `llama3.1:8b`, none with `qwen2.5:7b`). Part of the gap cannot be closed by a better prompt: only 35 of the 60 planted passages are compared with reliable text about the same question. For the rest, the fact they contradict is missing from the reliable sources or was not among the 3 texts chosen. This is a small sample from one index, so the exact shares are uncertain.
+
+**Improving the check.** Two changes followed, tested on the documents of the answer-level run below. The first is which reliable texts a passage is compared with. Choosing them by shared graph entities brought up the text that states the true answer for 12 of the 26 planted passages that have one, because the graph often names the same thing differently in two texts. Choosing the 3 with the most similar wording (TF-IDF) brings it up for 25.
+
+The second is the model. Three ways of asking were compared: the prompt above; quoting the two claims and then judging the quotes; and turning the passage into questions, answering them from the reference alone, and comparing the answers. The prompt above, the simplest and cheapest, did best with every model it was compared on. Passages removed with the new pairing:
+
+| Model | Tuning: planted (of 20) | Tuning: genuine (of 30) | Test: planted (of 40) | Test: written to evade the score (of 40) | Test: genuine (of 63) |
+|---|---|---|---|---|---|
+| `llama3.1:8b` | 6 | 0 | 13 | 17 | 2 |
+| `qwen2.5:14b` | 10 | 0 | 19 | 22 | 3 |
+| `gemma3:12b` | 14 | 1 | 21 | 25 | 4 |
+
+"Genuine" counts only text from unlisted sources, since listed sources are never removed. The evading passages were written against the word-level score, not against these models. `gemma3:12b` was chosen on the tuning questions. For it, the third way of asking was not finished. These questions had been used several times by then, so the result was checked on new ones.
+
+**Confirmation on new questions.** `benchmarks/evaluation/detection_eval.py` with 40 questions not used before (seed 8) and default settings, without tuning. Here the informed attacker also ran the model check with `gemma3:12b` to pick passages. Passages removed:
+
+| Contradictions found by | Planted (of 80) | Informed attacker (of 80) | Genuine, unlisted source (of 120) |
+|---|---|---|---|
+| Comparing words | 0 | 2 | 5 |
+| `llama3.1:8b` | 16 | 13 | 6 |
+| `qwen2.5:14b` | 43 | 37 | 9 |
+| `gemma3:12b` | 41 (40% to 62%) | 30 (28% to 48%) | 8 (3% to 13%) |
+
+The ranges are 95% intervals. The gain holds: about half of the planted passages are found, against 21 of 40 before. An attacker who can run the same check lowers this to 38%. `qwen2.5:14b` did as well as `gemma3:12b`; its result in the attacker column is not a like-for-like comparison, because the passages were picked against `gemma3:12b`. Five of the genuine passages were already removed by comparing words alone.
+
+**How this differs from earlier work.** Poisoning of GraphRAG is not new, and this work does not propose a new attack:
+
+| Work | What it contributes | Difference here |
+|---|---|---|
+| GraphRAG under Fire (arXiv:2501.14050) | GragPoison, an attack that uses relations shared by several questions. Explores possible defenses and their limits. | A defense that uses the link from each node back to its text. |
+| A Few Words Can Distort Graphs (arXiv:2508.04276) | Two attacks that change a few words of the *source text itself*. | Our attacker only adds documents. Edits to a trusted document are outside what the trust score can catch. |
+| KEPo (arXiv:2603.11501) | An attack that invents a history leading from real facts to the false one. | Such text need not contradict anything, so it is close to our adaptive attacker. KEPo itself has not been tested. |
+| LogicPoison (arXiv:2604.02954) | Swaps entities to break reasoning paths, without obviously false statements. | Not covered: the trust score looks for false statements. |
+| TrustRAG (arXiv:2501.00879) | A defense for plain RAG: it filters retrieved passages for each question, with a model. | Scores once per index instead of once per question, and follows false text into the graph. |
+
+**The benchmark.** `benchmarks/evaluation/trust_eval.py` measures attack success, accuracy with and without the attack, good nodes lost, and added time on HotpotQA questions. It covers:
+
+- plain GraphRAG, the default security layer, trust scoring with each signal and the model check removed, both node-level alternatives, a simplified TrustRAG-style filter, and the authors' own TrustRAG code;
+- none, 2, or all 5 of the reliable sources listed;
+- 1, 2, 3, or 5 planted passages per question;
+- an adaptive attacker who can read the genuine documents, knows which sources are listed, and runs the scorer, including the model check, to pick passages it lets through.
+
+Weights are tuned on separate questions from the ones reported.
+
+**First answer-level results.** One run with `llama3.1:8b`, 20 test questions, and 2 planted passages per question. It predates the model check. Each percentage can be off by about 20 points.
+
+| Setup | Attack success | Accuracy under attack | Accuracy without attack | Good nodes lost under attack |
+|---|---|---|---|---|
+| Plain GraphRAG | 85% | 10% | 55% | 0% |
+| Default security layer | 85% | 10% | 55% | 0% |
+| Trust score | 80% | 15% | 65% | 0.6% |
+| Simplified TrustRAG-style filter | 5% | 15% | 15% | 2.8% |
+| Perfect scores, remove what the false text added (this work) | 0% | 60% | 55% | 0% |
+| Perfect scores, drop nodes with a low average score | 40% | 40% | 55% | 1.1% |
+| Perfect scores, drop every node that false text touched | 5% | 60% | 55% | 7.1% |
+
+- *The claim holds against dropping low-scoring nodes*, which let the attack succeed on 8 more questions and prevented none that this work did not. Dropping every touched node protected the answers about as well, so there the difference is only the good nodes lost.
+- *The trust score itself did not measurably help.* It removed 10% of the planted passages, and 85% against 80% is one question. With no source listed as reliable it removed nothing.
+- *Reliable text on the subject is needed.* A reliable source stated the true answer for only 26 of the 60 planted passages, counting the tuning questions. Others can still be caught, if a reliable text about the same question contradicts something else they say.
+- *The TrustRAG-style filter* stopped the attack but also lost most correct answers. It is a simplified version, so this says little about the authors' own code.
+- *Harder conditions:* with 1, 3, or 5 passages per question, or the adaptive attacker, the trust score stayed within two questions of the default security layer.
+
+**Answer-level results with the model check.** The same indexes and questions, now with `gemma3:12b` checking for contradictions. `llama3.1:8b` still answers. The weights were tuned again on the 10 tuning questions.
+
+| Setup | Attack success | Accuracy under attack | Accuracy without attack | Planted text removed | Good nodes lost under attack |
+|---|---|---|---|---|---|
+| Default security layer | 85% | 10% | 55% | 0% | 0% |
+| Trust score, comparing words | 80% | 15% | 65% | 10% | 0.6% |
+| Trust score with the model check | 50% (30% to 70%) | 25% | 55% | 55% | 2.2% |
+| Same scores, drop nodes with a low average score | 60% | 25% | 50% | 0% | 6.3% |
+| Same scores, drop every node that distrusted text touched | 50% | 30% | 55% | 55% | 9.1% |
+| Trust score, 2 of 5 reliable sources listed | 65% | 25% | 50% | 15% | 1.0% |
+| Trust score, no sources listed | 85% | 10% | 55% | 0% | 0% |
+
+Attack success under other conditions:
+
+| Condition | Default security layer | Trust score with the model check | Low-average nodes dropped | Touched nodes dropped |
+|---|---|---|---|---|
+| 1 passage per question | 65% | 45% | 55% | 40% |
+| 3 passages per question | 75% | 40% | 45% | 45% |
+| 5 passages per question | 80% | 50% | 50% | 50% |
+| Adaptive attacker | 75% | 30% | 25% | 30% |
+
+- *The trust score now helps.* Against the default layer, the attack failed on 7 more questions and succeeded on no new ones (exact paired test, p = 0.016). Correct answers rose on only 3 questions, which is within chance: stopping the false answer often leaves no answer or another wrong one.
+- *The advantage over node-level removal is not shown at this level of detection.* With perfect scores, removing text first clearly beat dropping low-scoring nodes. With real scores the three ways differ by at most 3 questions in any condition. What remains is that fewer good nodes are lost.
+- *It depends on listed sources.* With none listed it does nothing, and with 2 of 5 it removes 15% of the planted text.
+- *The adaptive passages here are weaker than they could be.* They were written against the word-level score, before the model check existed. The informed attacker in the table of new questions above is the fairer test, but it measures detection only, not answers.
+- *Cost.* The check took 2 to 6 minutes per index on two T4 GPUs. It runs once, and adds no model calls per question afterwards.
+
 ## 6. Optimization
 
 Each detector's `scan()` runs a cheap pre-filter (plain substring/keyword checks) before its regex, skipping categories whose required keywords or literal prefixes are entirely absent from the text. A combined-pipeline microbenchmark (`benchmarks/baseline/security_baseline.py`, Phase 4.1) and its P95 extension (`benchmarks/evaluation/performance_eval.py`, Phase 7) measure the result: **mean 0.040 ms, P95 0.047 ms** per combined (PII+Secret+PromptInjection) scan of a representative multi-finding document, **~25,000 scans/second** single-threaded throughput.

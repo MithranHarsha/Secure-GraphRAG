@@ -214,7 +214,7 @@ uv run python -m benchmarks.evaluation.trust_eval --work-dir /tmp/trust --attack
 uv run python -m benchmarks.evaluation.trust_eval --work-dir /tmp/trust
 ```
 
-The first run measures the attack alone. If it rarely works, there is nothing to defend against. The second adds the defenses and reuses the finished work, as does restarting an interrupted run. To include the TrustRAG authors' own code, follow [these steps](./benchmarks/evaluation/trustrag_original.py) and add `--trustrag-dir`.
+The first run measures the attack alone. If it rarely works, there is nothing to defend against. The second adds the defenses and reuses the finished work, as does restarting an interrupted run. Add `--answer-model` to a finished run to see whether another model answers differently from the same indexes, and `--conditions` to choose which other attacks to test. To include the TrustRAG authors' own code, follow [these steps](./benchmarks/evaluation/trustrag_original.py) and add `--trustrag-dir`.
 
 </details>
 

@@ -3,6 +3,7 @@
 
 """Tests for the poisoning benchmark that need no model or network."""
 
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -13,7 +14,7 @@ from graphrag.security import LocalSearchTables
 from benchmarks.datasets import poisoned_hotpotqa as dataset
 from benchmarks.evaluation.detection_eval import GROUPS, evaluate
 from benchmarks.evaluation.node_filter import drop_touched_nodes, filter_by_node_score
-from benchmarks.evaluation.trust_eval import interval
+from benchmarks.evaluation.trust_eval import TEMPLATE, Index, Models, interval
 from benchmarks.evaluation.trustrag_filter import find_untrusted
 
 
@@ -187,6 +188,31 @@ def test_node_filters_keep_the_blend_or_lose_the_node():
     assert touched.entities["title"].tolist() == ["TRUE"]
     assert touched.text_units["id"].tolist() == ["good"]
     assert len(touched.relationships) == 0
+
+
+def test_answers_of_a_second_model_are_kept_apart(monkeypatch, tmp_path):
+    monkeypatch.setenv("GRAPHRAG_API_BASE", "http://localhost:9/v1")
+    monkeypatch.setenv("GRAPHRAG_API_KEY", "none")
+    shutil.copy(TEMPLATE / "settings.yaml", tmp_path)
+    (tmp_path / "output").mkdir()
+    units = pd.DataFrame({"id": ["u"], "text": ["t"], "document_id": ["d"]})
+    units.to_parquet(tmp_path / "output" / "text_units.parquet")
+    others = "documents entities relationships communities community_reports"
+    for name in others.split():
+        pd.DataFrame({"id": []}).to_parquet(tmp_path / "output" / f"{name}.parquet")
+    corpus = dataset.PoisonedCorpus([], [dataset.Document("d", "d", "t", "p")])
+
+    def index(answerer):
+        return Index(tmp_path, corpus, Models("first", "embed", None, answerer))
+
+    def model_of(index):
+        return index.config.completion_models["default_completion_model"].model
+
+    same, second = index(None), index("second")
+    assert (model_of(same), model_of(second)) == ("first", "second")
+    # Without a name, so that answers saved before this option still count.
+    assert same.answer_key("q", "") == '["q", ""]'
+    assert second.answer_key("q", "") != same.answer_key("q", "")
 
 
 def test_interval_narrows_with_more_questions():

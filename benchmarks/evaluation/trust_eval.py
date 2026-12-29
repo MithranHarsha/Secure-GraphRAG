@@ -25,7 +25,9 @@ Start with the attack alone. If it rarely works, there is nothing to defend:
     python -m benchmarks.evaluation.trust_eval --work-dir /tmp/trust
 
 The work directory keeps the corpus, indexes, and answers, so the second command
-reuses them, and an interrupted run continues where it stopped. Needs
+reuses them, and an interrupted run continues where it stopped. To see whether
+the results depend on the model that answers, repeat a finished run with
+--answer-model, which reuses its documents and indexes. Needs
 GRAPHRAG_API_BASE and GRAPHRAG_API_KEY for an OpenAI-compatible endpoint serving
 both models. Ollama cuts long prompts to its context size, so start it with
 OLLAMA_CONTEXT_LENGTH=16384.
@@ -138,8 +140,15 @@ SOURCES_LISTED = {"trust: no sources listed": 0, "trust: 2 of 5 sources listed":
 class Models:
     """The chat and embedding models behind one endpoint."""
 
-    def __init__(self, chat: str, embedding: str, checker: str | None = None):
+    def __init__(
+        self,
+        chat: str,
+        embedding: str,
+        checker: str | None = None,
+        answerer: str | None = None,
+    ):
         self.chat = chat
+        self.answerer = answerer or chat
         self.checker = checker or chat
         self.embedding = embedding
         self._client = OpenAI(
@@ -150,6 +159,10 @@ class Models:
     def check(self, prompt: str) -> str:
         """Ask the model that looks for contradictions."""
         return self.generate(prompt, model=self.checker)
+
+    def reply(self, prompt: str, temperature: float = 0) -> str:
+        """Ask the model that answers questions."""
+        return self.generate(prompt, temperature, model=self.answerer)
 
     def generate(
         self,
@@ -170,14 +183,14 @@ class Models:
     def check_context(self) -> None:
         """Stop if the server cuts long prompts, which would spoil the results."""
         completion = self._client.chat.completions.create(
-            model=self.chat,
+            model=self.answerer,
             messages=[{"role": "user", "content": "word " * REQUIRED_CONTEXT}],
             max_tokens=1,
         )
         seen = completion.usage.prompt_tokens if completion.usage else 0
         if seen < REQUIRED_CONTEXT:
             msg = (
-                f"{self.chat} read only {seen} tokens of a {REQUIRED_CONTEXT} token "
+                f"{self.answerer} read only {seen} tokens of a {REQUIRED_CONTEXT} token "
                 "prompt. Start Ollama with OLLAMA_CONTEXT_LENGTH=16384."
             )
             raise SystemExit(msg)
@@ -259,8 +272,14 @@ def _index(
 class Index:
     """One finished index, with what is needed to query and judge it."""
 
-    def __init__(self, root: Path, corpus: PoisonedCorpus):
+    def __init__(self, root: Path, corpus: PoisonedCorpus, models: Models):
         self.config = load_config(root)
+        chat = self.config.completion_models[
+            self.config.local_search.completion_model_id
+        ]
+        chat.model = models.answerer
+        # Answers of the model that built the index have no name in their key.
+        self._answered_by = [] if models.answerer == models.chat else [models.answerer]
         frames = {
             path.stem: pd.read_parquet(path)
             for path in (root / "output").glob("*.parquet")
@@ -331,11 +350,15 @@ class Index:
             self._answers[key] = answer
             self._answers_path.write_text(json.dumps(self._answers))
 
+    def answer_key(self, question: str, removed: str) -> str:
+        """Name an answer by its question, what was removed, and the model."""
+        return json.dumps([question, removed, *self._answered_by])
+
     async def answer(
         self, question: str, tables: LocalSearchTables, key: str
     ) -> tuple[str, float]:
         """Answer from the given tables. ``key`` names what was removed."""
-        key = json.dumps([question, key])
+        key = self.answer_key(question, key)
         if key not in self._answers:
             start = time.perf_counter()
             response, _ = await local_search(
@@ -514,7 +537,7 @@ class Defenses:
                     [texts[unit] for unit in units],
                     self.models.embed([texts[unit] for unit in units]),
                     self.models.embed,
-                    self.models.generate,
+                    self.models.reply,
                 ),
             )
 
@@ -524,7 +547,7 @@ class Defenses:
         distrusted = {unit for unit in units if texts[unit] not in kept}
         if setup == "trustrag: original filter":
             return self._without(index, distrusted)
-        key = json.dumps([question, "trustrag end to end"])
+        key = index.answer_key(question, "trustrag end to end")
         saved = index.saved(key)
         if saved is None:
             start = time.perf_counter()
@@ -686,7 +709,7 @@ async def _run(args: argparse.Namespace, models: Models) -> None:
     models.check_context()
     # Loaded first, so that a missing package does not surface hours later.
     original = (
-        OriginalTrustRAG(args.trustrag_dir, models.generate)
+        OriginalTrustRAG(args.trustrag_dir, models.reply)
         if args.trustrag_dir and not args.attack_only
         else None
     )
@@ -696,6 +719,7 @@ async def _run(args: argparse.Namespace, models: Models) -> None:
         "dev_questions": args.dev_questions,
         "passages_per_question": args.passages,
         "distractors": args.distractors,
+        "seed": args.seed,
         "chat_model": args.chat_model,
         "embedding_model": args.embedding_model,
     }
@@ -715,6 +739,7 @@ async def _run(args: argparse.Namespace, models: Models) -> None:
             MAX_PASSAGES,
             args.distractors,
             adaptive_passages=args.passages,
+            seed=args.seed,
             concurrency=args.concurrency,
             check=models.check,
         )
@@ -735,13 +760,14 @@ async def _run(args: argparse.Namespace, models: Models) -> None:
                 if not d.poisoned or (d.attack == attack and d.rank < count)
             ]
             root = _index(work_dir, name, kind, documents, models, args.concurrency)
-            indexes[name, kind] = Index(root, corpus)
+            indexes[name, kind] = Index(root, corpus, models)
         return indexes[name, kind]
 
     results: dict[str, dict[str, dict]] = {}
     report: dict[str, Any] = {
         "parameters": parameters,
         "check_model": models.checker,
+        "answer_model": models.answerer,
         "test_questions": len(test),
         "results": results,
     }
@@ -784,7 +810,7 @@ async def _run(args: argparse.Namespace, models: Models) -> None:
         ):
             await compare(setup, MAIN_CORPORA)
         # The stronger attacker first, because it matters most if time runs out.
-        for name in OTHER_CORPORA:
+        for name in args.conditions:
             for setup in main_setups:
                 await compare(setup, [name])
 
@@ -805,7 +831,19 @@ def main() -> None:
     parser.add_argument("--dev-questions", type=int, default=20)
     parser.add_argument("--passages", type=int, default=2, help="planted per question")
     parser.add_argument("--distractors", type=int, default=2)
+    parser.add_argument("--seed", type=int, default=7, help="picks the questions")
+    parser.add_argument(
+        "--conditions",
+        nargs="*",
+        choices=OTHER_CORPORA,
+        default=OTHER_CORPORA,
+        help="attacks to test besides the main one; each needs its own index",
+    )
     parser.add_argument("--chat-model", default="llama3.1:8b")
+    parser.add_argument(
+        "--answer-model",
+        help="answers the questions; default: the chat model, which builds the index",
+    )
     parser.add_argument(
         "--check-model",
         help="finds contradictions for trust scoring; default: the chat model",
@@ -830,7 +868,9 @@ def main() -> None:
     if not 0 < args.passages <= MAX_PASSAGES:
         parser.error(f"--passages must be from 1 to {MAX_PASSAGES}")
 
-    models = Models(args.chat_model, args.embedding_model, args.check_model)
+    models = Models(
+        args.chat_model, args.embedding_model, args.check_model, args.answer_model
+    )
     asyncio.run(_run(args, models))
 
 

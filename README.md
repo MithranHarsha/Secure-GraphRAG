@@ -198,7 +198,7 @@ The [settings](./docs/config/yaml.md#security) list every option. Only sources y
 
 It plants false passages for [HotpotQA](https://hotpotqa.github.io/) questions, then compares plain GraphRAG, the default security layer, trust scoring with its signals removed in turn, dropping whole nodes, and [TrustRAG](https://arxiv.org/abs/2501.00879). It also varies the number of false passages and listed sources, and includes an attacker who knows how the score works.
 
-The easiest way is the [Kaggle notebook](./benchmarks/kaggle_trust_eval.ipynb), which sets up everything on a free GPU. Expect it to take hours. To run it yourself, start [Ollama](https://ollama.com/) with a larger context window, because the default cuts long prompts:
+The easiest way is the [Kaggle notebook](./benchmarks/kaggle_trust_eval.ipynb), which sets up everything on a free GPU. Its default of 120 questions needs several sessions of up to 10 hours. Each one saves its work: to continue, add the last session's output as an input of a new notebook with the same settings. For a trial of about an hour, set `QUESTIONS = 5` and `DEV_QUESTIONS = 2`. To run it yourself, start [Ollama](https://ollama.com/) with a larger context window, because the default cuts long prompts:
 
 ```bash
 OLLAMA_CONTEXT_LENGTH=16384 ollama serve
